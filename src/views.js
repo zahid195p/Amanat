@@ -4,11 +4,11 @@ import {
   S, $, esc, plural, fmtDate, fmtPhone, fmtBytes, isAdmin, can, curFlight, groupById, gColor, gTitle, visItems, itemsIn, gLabel, pLabel,
   safeImg, isDispatcher, isStaff, SPACE, ROLE_LABEL, leftFor, flightLabel, clientList, fmtLanding, fmtClock, fmtIn, timeOfPk, AUTO_CHOICES, RECV,
   ungrouped, active, sentGroups, toSend, qtyOf, piecesIn, numLabel, itemLabel, svcKey, svcSort, mainSvc, missing,
-  trackUrl, STEPS, FREE_BYTES, layerCount,
+  trackUrl, STEPS, FREE_BYTES, layerCount, CARRY, carriedBy, tripName, STAGES, stageOf, BUCKETS, bucketOf, nextStep, lastAt, ago,
 } from './core.js';
 import { CITIES, SERVICES, waNumber, isMobile } from './parse.js';
 import { aiAllowed } from './api.js';
-import { refreshOpenLayers } from './sheets.js';
+import { refreshOpenLayers, sharedText, sharedLink, waLink } from './sheets.js';
 
 export const ICON = {
   trash: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
@@ -31,12 +31,18 @@ export function render() {
       return true;
     },
   });
-  const on = !!S.me && S.flightsLoaded;
-  const tb = $('#tabs'); tb.hidden = !on;
-  if (on) {
-    const un = ungrouped().length;
-    tb.innerHTML = [['flight', 'Flight'], ['photos', 'Items'], ['groups', 'Parcels'], ['service', 'Send']].map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}${k === 'photos' && un && S.items.length ? `<span class="dot" title="Not in a parcel">${un}</span>` : ''}</button>`).join('');
-  }
+  const on = !!S.me && S.flightsLoaded && isStaff();
+  const desk = isDesk();
+  document.body.classList.toggle('hasrail', on && desk);
+  const rl = $('#rail');
+  rl.hidden = !(on && (desk || S.rail));
+  rl.innerHTML = rl.hidden ? '' : rail();
+  document.body.classList.toggle('railopen', on && !desk && !!S.rail);
+  const tb = $('#tabs'); tb.hidden = !on || desk;
+  if (on && !desk) {
+    const un = ungrouped().length; const red = needCount();
+    tb.innerHTML = [['needs', isAdmin() ? 'Needs action' : 'To do'], ['flight', 'Flight'], ['photos', 'Items'], ['groups', 'Parcels'], ['service', 'Send']].map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}${k === 'photos' && un && S.items.length ? `<span class="dot">${un}</span>` : ''}${k === 'needs' && red ? `<span class="dot">${red}</span>` : ''}</button>`).join('');
+  } else tb.innerHTML = '';
   selbar(on);
   refreshOpenLayers();
   observeSentinel();
@@ -50,7 +56,7 @@ function syncPill() {
   return '<span class="pill ok" title="Everything is uploaded">Online</span>';
 }
 function hdr() {
-  const brand = `<div class="brand">Amanat${SPACE === 'test' ? '<span class="testtag" title="Test site: nothing here touches the real data">TEST</span>' : ''}</div>`;
+  const brand = `<div class="brand">${S.me && isStaff() && S.flightsLoaded ? '<button class="hamb" data-act="rail" aria-label="Open the menu"><i></i><i></i><i></i></button>' : ''}Amanat${SPACE === 'test' ? '<span class="testtag" title="Test site: nothing here touches the real data">TEST</span>' : ''}</div>`;
   if (!S.me || !isStaff()) return brand + (S.me ? `<span></span><div class="hdr-r"><button class="face" data-act="${S.me.viewAs ? 'exitView' : 'switchFace'}">${S.me.viewAs ? 'Stop viewing' : 'Log out'}</button></div>` : '');
   const f = curFlight();
   return `${brand}<button class="tag" data-act="flights" aria-label="Choose flight"><span class="hole"></span><span class="tag-t">${f ? esc(f.label || 'Flight') : 'Add a flight'}</span>${f ? `<span class="tag-s">${esc(fmtDate(f.date))}</span>` : ''}</button><div class="hdr-r">${syncPill()}<button class="face" data-act="menu" aria-label="Menu and settings">${esc(S.me.name || 'Me')}</button></div>`;
@@ -74,7 +80,9 @@ function staffView() {
   if (!curFlight()) return `<div class="empty narrow"><h2>No flight yet</h2>${can('flights') ? '<p>Add the flight first. Items and parcels are kept per flight.</p><div class="row" style="justify-content:center"><button class="btn primary" data-act="flights">Add a flight</button>' + (SPACE === 'test' ? '<button class="btn" data-act="demo">Fill with demo data</button>' : '') + ((S.real || S.me).role === 'dev' && SPACE === 'test' ? '<button class="btn" data-act="tryAs">Try as…</button>' : '') + '</div>' : '<p>You are not on any flight right now. It appears here when the owner adds you to one.</p>'}</div>`;
   if (curFlight().deleting) return `<div class="empty narrow"><h2>This flight is being deleted</h2><p>${isAdmin() ? '<button class="btn danger" data-act="resumeDelete">Finish deleting</button>' : 'Pick another flight.'}</p><button class="btn" data-act="flights">Flights</button></div>`;
   let h = installHint();
-  if (S.tab === 'flight') h += vFlight();
+  if (S.tab === 'needs') h += vNeeds();
+  else if (S.tab === 'clients' && isAdmin()) h += vClients();
+  else if (S.tab === 'flight') h += vFlight();
   else if (S.tab === 'groups') h += vGroups();
   else if (S.tab === 'service') h += vService();
   else h += vPhotos();
@@ -86,6 +94,168 @@ function installHint() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (!ios || standalone || S.hideInstall) return '';
   return `<div class="note" data-key="install"><span>Install Amanat: tap <b>Share</b>, then <b>Add to Home Screen</b>. Then it opens offline and iPhone keeps its data safe.</span><button class="btn sm" data-act="hideInstall">OK</button></div>`;
+}
+
+
+/* ---------- desk layout: left panel ---------- */
+export const isDesk = () => matchMedia('(min-width:900px)').matches;
+const NAV_ICON = {
+  needs: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+  flight: '<path d="M2 16l20-6-20-6 4 6z"/><path d="M6 10h8"/>',
+  photos: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M21 17l-5-5-8 7"/>',
+  groups: '<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>',
+  service: '<path d="M3 12h13M12 6l6 6-6 6"/><path d="M21 4v16"/>',
+  left: '<path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/>',
+  clients: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+  people: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  flights: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  menu: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  try: '<path d="M16 3h5v5M21 3l-7 7"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+  demo: '<path d="M12 3v18M3 12h18"/>',
+};
+const nIcon = (k) => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[k] || ''}</svg>`;
+// Parcels that wait on the person looking at the screen.
+function needCount() { return S.groups.filter((g) => !g.done && nextStep(g).cls === 'red').length + (isAdmin() && ungrouped().length ? 1 : 0); }
+function bucketCounts() { const c = {}; S.groups.forEach((g) => { const b = bucketOf(g); c[b] = (c[b] || 0) + 1; }); return c; }
+function rail() {
+  const f = curFlight(); const boss = isAdmin(); const dev = (S.real || S.me).role === 'dev' && SPACE === 'test';
+  const bc = bucketCounts(); const red = needCount(); const un = ungrouped().length;
+  const leftN = S.left.filter((o) => !o.joinedTo).length;
+  const nav = (act, v, ic, label, n, extra = '') => `<button class="nav ${act === 'tab' && S.tab === v && !(v === 'groups' && S.gstage) ? 'on' : ''}" data-act="${act}" data-v="${v}" ${extra}>${nIcon(ic)}<span class="grow">${label}</span>${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  const sub = (k, l) => `<button class="nav sub ${S.tab === 'groups' && S.gstage === k ? 'on' : ''}" data-act="gstage" data-v="${k}"><span class="grow">${l}</span>${bc[k] ? `<span class="n ${k === 'wait' ? 'hot' : ''}">${bc[k]}</span>` : ''}</button>`;
+  let h = `<div class="r-brand"><span class="logo">A</span><span><b>Amanat</b><small>${SPACE === 'test' ? 'Test site' : boss ? 'Owner' : ROLE_LABEL[S.me.role]}</small></span><button class="x r-close" data-act="rail" aria-label="Close the menu">×</button></div>`;
+  h += `<button class="flt" data-act="flights"><span class="t"><i></i>${f ? esc(f.label || 'Flight') : 'Add a flight'}</span><small>${f ? esc(f.landAt ? 'Lands ' + fmtLanding(f.landAt) : fmtDate(f.date)) + ' · change' : 'Tap to add'}</small></button>`;
+  if (!f) return h + meBox();
+  h += `<div class="sec">This flight</div>`;
+  h += nav('tab', 'needs', 'needs', boss ? 'Needs action' : 'To do', red ? `<span class="hot">${red}</span>` : '');
+  h += nav('tab', 'flight', 'flight', boss ? 'Flight and luggage' : 'Airport and luggage', S.trips.length || '');
+  h += nav('tab', 'photos', 'photos', 'Items', un ? `<span class="hot">${un}</span>` : visItems().length || '');
+  h += nav('tab', 'groups', 'groups', 'Parcels', S.groups.length || '');
+  h += (boss ? [['wait', 'Waiting on client'], ['share', 'Not shared yet'], ['disp', 'With dispatcher'], ['booked', 'Booked']] : [['share', 'Not shared yet'], ['disp', 'To pack and book'], ['booked', 'Booked']]).map(([k, l]) => sub(k, l)).join('');
+  h += nav('tab', 'service', 'service', 'Send', active().length || '');
+  if (leftN) h += nav('goLeft', '', 'left', 'Left from earlier flights', `<span class="hot">${leftN}</span>`);
+  if (boss) {
+    h += '<div class="sec">Library</div>';
+    h += nav('tab', 'clients', 'clients', 'Clients', clientList().length || '');
+    h += nav('people', '', 'people', 'Dispatchers and passengers');
+    h += nav('flights', '', 'flights', 'All flights', S.flights.length || '');
+    h += '<div class="sec">Owner</div>';
+    h += nav('clientLinkMsg', '', 'link', 'Client link');
+    h += nav('menu', '', 'menu', 'Settings');
+    if (dev) h += nav('tryAs', '', 'try', 'Try as… (test)');
+    if (SPACE === 'test') h += nav('demo', '', 'demo', 'Fill with demo data');
+  }
+  return h + meBox();
+}
+function meBox() {
+  const ini = String(S.me.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  return `<button class="me" data-act="menu"><span class="av">${esc(ini)}</span><span class="grow"><b>${esc(S.me.name || 'Me')}</b><small>${esc(ROLE_LABEL[S.me.role] || '')} · menu</small></span></button>`;
+}
+
+/* ---------- parcel table (Needs action and Parcels) ---------- */
+function progress(g) {
+  const s = stageOf(g);
+  return `<div class="pr" title="${STAGES.map(([k, l]) => `${l}: ${s[k] ? 'yes' : 'not yet'}`).join(', ')}">${STAGES.map(([k]) => `<i class="${s[k] ? k : ''}"></i>`).join('')}</div>`;
+}
+export function parcelHead(g) {
+  const nx = nextStep(g);
+  return `<div class="phead">${progress(g)}<div class="row"><span class="dim sm">${STAGES.map(([k, l]) => (stageOf(g)[k] ? '<b>' + l + '</b>' : l)).join(' → ')}</span></div><div class="next ${nx.cls}">Next: ${esc(nx.t)}</div>${releaseLine(g)}${clientLine(g)}${joinLine(g)}</div>`;
+}
+function stageWord(g) { const s = stageOf(g); const last = [...STAGES].reverse().find(([k]) => s[k]); return last ? last[1] : 'New'; }
+function relShort(g) {
+  if (!isAdmin() || g.locked || g.done) return '';
+  if (g.typedBy) return `<span class="from">Added by ${esc(S.people.find((p) => p.id === g.typedBy)?.name || 'the dispatcher')}</span>`;
+  return '';
+}
+function prow(g) {
+  const its = itemsIn(g.id); const nx = nextStep(g); const svc = mainSvc(g.service);
+  const old = g.fid !== S.fid ? `<span class="from">From ${esc(flightLabel(g.fid))}</span>` : '';
+  return `<tr class="prow2 ${g.done ? 'sent' : ''}" data-key="pt-${g.id}" data-act="editGroup" data-id="${g.id}" tabindex="0">
+  <td class="c-p"><span class="pno">${esc(pLabel(g))}</span>${pendingBadge(g._pending)}</td>
+  <td class="c-n"><b>${esc(gTitle(g))}</b>${g.cEdit && isAdmin() ? ' <span class="warn">changed details</span>' : ''}<div class="dim sm">${esc([g.city, g.address && !g.locked ? g.address.slice(0, 48) + (g.address.length > 48 ? '…' : '') : ''].filter(Boolean).join(' · ') || (g.locked ? 'Address not shared yet' : 'No address yet'))}</div>${relShort(g)}${old}</td>
+  <td class="c-i">${its.length ? `<div class="ths">${its.slice(0, 4).map((i) => `<img src="${safeImg(i.photos?.[0]?.t || '')}" alt="" loading="lazy">`).join('')}${its.length > 4 ? `<span class="dim sm">+${its.length - 4}</span>` : ''}</div><div class="dim sm">${plural(piecesIn(g.id), 'piece')}</div>` : '<span class="warn sm">No items</span>'}</td>
+  <td class="c-s">${progress(g)}<div class="dim sm">${esc(stageWord(g))}</div></td>
+  <td class="c-x"><span class="next ${nx.cls}">${esc(nx.t)}</span></td>
+  <td class="c-c">${svc ? `<span class="badge">${esc(svc)}</span>` : '<span class="dim sm">No courier</span>'}${g.tracking ? `<div class="dim sm">${esc(g.tracking)}</div>` : ''}</td>
+  <td class="c-t dim sm">${esc(ago(lastAt(g)))}</td></tr>`;
+}
+function ptable(gs) {
+  return `<div class="tw"><table class="ptab"><thead><tr><th>Parcel</th><th>Client</th><th>Items</th><th>Progress</th><th>Next step</th><th>Courier</th><th>Last activity</th></tr></thead><tbody>${gs.map(prow).join('')}</tbody></table></div>`;
+}
+function pboard(gs) {
+  const cols = BUCKETS.filter(([k]) => (isAdmin() || k !== 'wait') && (k !== 'sent' || gs.some((g) => g.done)));
+  return `<div class="kb">${cols.map(([k, l]) => { const xs = gs.filter((g) => bucketOf(g) === k); return `<div class="kcol" data-key="kc-${k}"><h3>${l}<span>${xs.length}</span></h3>${xs.map((g) => { const nx = nextStep(g); return `<button class="kcard" data-act="editGroup" data-id="${g.id}" data-key="kb-${g.id}"><span class="row"><span class="pno">${esc(pLabel(g))}</span><b class="grow">${esc(gTitle(g))}</b>${mainSvc(g.service) ? `<span class="badge">${esc(mainSvc(g.service))}</span>` : ''}</span>${progress(g)}<span class="next ${nx.cls}">${esc(nx.t)}</span><span class="dim sm">${esc([g.city, plural(itemsIn(g.id).length, 'item')].filter(Boolean).join(' · '))}</span></button>`; }).join('') || '<p class="dim sm" style="margin:4px">Nothing here</p>'}</div>`; }).join('')}</div>`;
+}
+const BUCKET_ORDER = { wait: 0, share: 1, disp: 2, booked: 3, sent: 4 };
+const byUrgency = (a, b) => (nextStep(a).cls === 'red' ? 0 : 1) - (nextStep(b).cls === 'red' ? 0 : 1) || BUCKET_ORDER[bucketOf(a)] - BUCKET_ORDER[bucketOf(b)] || (a.pn || 1e9) - (b.pn || 1e9);
+
+/* ---------- Needs action (owner) / To do (dispatcher) ---------- */
+function vNeeds() {
+  const f = curFlight(); const boss = isAdmin();
+  const gs = S.groups; const open = gs.filter((g) => !g.done); const bc = bucketCounts(); const un = ungrouped().length;
+  const miss = open.filter((g) => !g.locked && g.address && missing(g).length).length;
+  const left = S.left.filter((o) => !o.joinedTo);
+  const unchecked = visItems().filter((i) => !i.recv).length;
+  const tile = (n, label, act, v, warn) => `<button class="st ${warn && n ? 'warn' : ''}" data-act="${act}" data-v="${v}"><b>${n}</b><span>${label}</span></button>`;
+  let h = `<div class="top"><div class="grow"><h1>${boss ? 'Needs action' : 'To do'}</h1><div class="sub">${esc(f.label || 'Flight')} · ${f.landAt ? 'lands ' + esc(fmtLanding(f.landAt)) : esc(fmtDate(f.date))} · ${plural(gs.length, 'parcel')}, ${gs.filter((g) => g.done).length} sent</div></div>${boss ? `<button class="btn primary" data-act="newGroupSel">+ New parcel</button>` : ''}</div>`;
+  if (boss) h += ownerBar();
+  h += '<div class="strip">';
+  if (boss) {
+    h += tile(un, 'items not in a parcel', 'showUn', '', true);
+    h += tile(bc.wait || 0, 'waiting on client', 'gstage', 'wait', true);
+    h += tile(bc.share || 0, 'not shared yet', 'gstage', 'share', true);
+    h += tile(miss, 'missing details', 'showMissing', '', true);
+    h += tile(bc.disp || 0, 'with dispatcher', 'gstage', 'disp');
+    h += tile(bc.booked || 0, 'booked, not sent', 'gstage', 'booked');
+    if (left.length) h += tile(left.length, 'left from earlier flights', 'goLeft', '', true);
+  } else {
+    h += tile(unchecked, 'items to check', 'showUnchecked', '', true);
+    h += tile(open.filter((g) => !g.locked && !g.steps?.packed).length, 'to pack', 'gstage', 'disp');
+    h += tile(open.filter((g) => !g.locked && g.steps?.packed && !stageOf(g).booked).length, 'to book', 'gstage', 'disp');
+    h += tile(bc.booked || 0, 'booked, not sent', 'gstage', 'booked');
+    h += tile(bc.share || 0, 'not shared yet', 'gstage', 'share');
+  }
+  h += '</div>';
+  if (boss) h += flightSteps(f) + remindBox();
+  const todo = open.slice().sort(byUrgency);
+  h += `<div class="sech"><h2>${boss ? 'Parcels to move' : 'Parcels'}</h2><span class="dim">${plural(todo.length, 'parcel')} not sent</span></div>`;
+  h += todo.length ? ptable(todo) : `<div class="empty"><h2>${gs.length ? 'All sent' : 'No parcels yet'}</h2><p>${gs.length ? 'Every parcel on this flight is marked sent.' : boss ? 'Paste the addresses to make the parcels.' : 'Parcels appear here once the owner makes them.'}</p></div>`;
+  return h;
+}
+
+/* ---------- clients (owner) ---------- */
+const remindText = (c) => `Assalam o Alaikum${c.name ? ' ' + c.name : ''}. Your parcel is with us. Please add your full delivery address (house, street, area, city) and the courier you want here:\n${c.key ? `${location.origin}/#p=${c.key}` : sharedLink()}${c.key ? '' : '\nOpen it and type your phone number.'}`;
+export { remindText };
+// Clients on this flight who still have not given an address: one tap each to remind them.
+function noAddrClients() {
+  const ids = new Set(S.groups.filter((g) => !g.done && !g.locked && !g.address && g.cid).map((g) => g.cid));
+  return [...ids].map((id) => S.people.find((p) => p.id === id)).filter(Boolean);
+}
+function remindBox() {
+  const cs = noAddrClients();
+  if (!cs.length) return '';
+  return `<div class="box" data-key="remind"><div class="row"><b class="grow">${plural(cs.length, 'client')} without an address</b><button class="btn sm" data-act="copyNoAddr">Copy list</button></div>
+  ${cs.map((c) => `<div class="prow" data-key="rm-${c.id}"><span class="grow"><b>${esc(c.name || 'No name')}</b> <span class="dim">${esc(fmtPhone(c.phone))}</span></span>${c.phone && isMobile(c.phone) ? `<a class="btn sm wa" href="${esc(waLink(remindText(c), c.phone))}" target="_blank" rel="noopener">${ICON.wa} Remind</a>` : ''}<button class="btn sm" data-act="copy" data-v="${esc(remindText(c))}" data-msg="Message copied">${ICON.copy} Copy</button></div>`).join('')}</div>`;
+}
+function vClients() {
+  const q = lc(S.clq || '').trim();
+  const all = clientList(); const noAddr = all.filter((c) => !c.address && !c.disabled).length;
+  const cs = all.filter((c) => !q || [c.name, c.phone, c.city, c.address].join(' ').toLowerCase().includes(q)).sort((a, b) => (!a.address === !b.address ? 0 : a.address ? 1 : -1) || (a.name || '').localeCompare(b.name || ''));
+  const onFlight = (c) => S.groups.filter((g) => g.cid === c.id).length + S.left.filter((g) => g.cid === c.id && !g.joinedTo).length;
+  let h = `<div class="top"><div class="grow"><h1>Clients</h1><div class="sub">${plural(all.length, 'client')}${noAddr ? ` · <b class="warn">${noAddr} without an address</b>` : ''}. Clients are added for you from the addresses you paste.</div></div></div>`;
+  h += `<div class="box" data-key="clink"><b>One link for all clients</b><p class="dim" style="font-size:14px;margin:4px 0 8px">Send it once to everyone. Each client types their phone number and the first time chooses a 4-digit code. They see only their own parcels.</p>
+   <div class="row"><button class="btn primary" data-act="clientLinkMsg">${ICON.copy} Copy message</button><a class="btn wa" href="${esc(waLink(sharedText()))}" target="_blank" rel="noopener">${ICON.wa} WhatsApp</a><span class="grow"></span><button class="btn sm" data-act="sharedToggle">${S.cfg.sharedOff ? 'Shared link is off · turn on' : 'Turn off shared link'}</button></div></div>`;
+  h += remindBox();
+  h += `<div class="search"><input id="clq" type="search" data-clq value="${esc(S.clq || '')}" placeholder="Search name, phone, city, address" aria-label="Search clients" autocomplete="off"></div>`;
+  if (!cs.length) return h + `<div class="empty"><h2>${all.length ? 'Nothing found' : 'No clients yet'}</h2><p>${all.length ? 'No client matches the search.' : 'They are added when you paste addresses into a parcel.'}</p></div>`;
+  h += `<div class="tw"><table class="ptab ctab"><thead><tr><th>Client</th><th>Address</th><th>This flight</th><th>Link</th><th></th></tr></thead><tbody>${cs.map((c) => `<tr data-key="cl-${c.id}">
+   <td class="c-n"><b>${esc(c.name || 'No name')}</b><div class="dim sm">${esc(fmtPhone(c.phone))}</div>${c.disabled ? '<span class="warn sm">turned off</span>' : ''}</td>
+   <td class="c-a">${c.address ? `${esc([c.address, c.city].filter(Boolean).join(', '))}<div class="dim sm">${esc(c.service || 'No courier chosen')}</div>` : `<span class="warn">No address yet</span>${c.phone && isMobile(c.phone) ? ` <a class="btn sm wa" href="${esc(waLink(remindText(c), c.phone))}" target="_blank" rel="noopener">${ICON.wa} Remind</a>` : ''}`}${c.cEdit ? '<div class="from">Changed their details</div>' : ''}</td>
+   <td class="c-f">${onFlight(c) ? plural(onFlight(c), 'parcel') : '<span class="dim">—</span>'}</td>
+   <td class="c-l sm">${c.codeSet ? 'Opened the link' : '<span class="dim">Not opened yet</span>'}${c.sharedOff ? '<div class="dim">personal link only</div>' : ''}</td>
+   <td class="c-m"><button class="btn sm" data-act="manageClient" data-cl="${c.id}">Manage</button></td></tr>`).join('')}</tbody></table></div>`;
+  return h;
 }
 
 /* ---------- login & setup ---------- */
@@ -132,7 +302,7 @@ function vSetup() {
 
 /* ---------- search ---------- */
 const lc = (s) => String(s || '').toLowerCase();
-function groupText(g) { return lc([g.name, g.phone, g.phone2, g.city, g.address, g.tracking, g.service, g.note, ...itemsIn(g.id).map((i) => i.name)].join(' ')); }
+function groupText(g) { return lc([g.name, g.phone, g.phone2, g.city, g.address, g.tracking, g.bookCode, g.service, g.note, ...itemsIn(g.id).map((i) => i.name)].join(' ')); }
 export function matchGroup(g) { const q = lc(S.q).trim(); if (!q) return true; if (/^p~?\d+$/.test(q)) return lc(pLabel(g)) === q; const d = q.replace(/\D/g, ''); return groupText(g).includes(q) || (d.length >= 4 && (String(g.phone) + String(g.phone2)).replace(/\D/g, '').includes(d)); }
 function matchItem(i) {
   const q = lc(S.q).trim(); if (!q) return true;
@@ -152,7 +322,7 @@ function tripHint(t, f) {
 function vFlight() {
   const f = curFlight(); const boss = isAdmin(); const ts = S.trips;
   const sum = (k) => ts.reduce((a, t) => a + (Number(t[k]) || 0), 0);
-  let h = boss ? ownerBar() + flightSteps(f) : '';
+  let h = '';
   h += `<div class="box" data-key="fl-head"><h2 style="font-size:28px">${esc(f.label || 'Flight')}</h2>`;
   if (boss) h += `<div class="two dt" style="margin-top:8px"><label class="fld"><span>Date</span><input id="fl-date" type="date" value="${esc(f.date || '')}"></label><label class="fld"><span>Landing time (Pakistan time)</span><input id="fl-time" type="time" value="${esc(timeOfPk(f.landAt))}"></label></div><button class="btn" data-act="saveLanding">Save date and time</button>`;
   h += `<p style="margin:8px 0 0;font-weight:600">${f.landAt ? `Lands ${esc(fmtLanding(f.landAt))}, ${esc(fmtIn(f.landAt))}` : esc(fmtDate(f.date)) + (boss ? '' : '. The landing time is not set yet.')}</p></div>`;
@@ -169,6 +339,7 @@ function vFlight() {
         : `<label class="fld"><span>Open the contact between passenger and dispatcher</span><select data-trip="${t.id}" data-f="auto">${AUTO_CHOICES.map(([v, l]) => `<option value="${v ?? ''}" ${(t.auto ?? null) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><div class="rel hid">${esc(tripHint(t, f))} <button class="btn sm" data-act="tripRelease" data-id="${t.id}" data-on="1">Release now</button></div>`;
     }
     c += got('checked', t.checked, t.gotChecked) + got('hand', t.hand, t.gotHand);
+    c += carryList(t);
     if (!boss) c += t.locked ? `<div class="rel hid">Contact not released yet. ${esc(tripHint(t, f))}</div>` : '';
     if (!t.locked && t.phone) c += `<div class="row" style="margin-top:8px"><b>${esc(fmtPhone(t.phone))}</b>${telLinks({ phone: t.phone }, true)}</div>`;
     else if (!t.locked && !boss) c += '<div class="dim">No phone number saved for this passenger.</div>';
@@ -192,6 +363,16 @@ function vFlight() {
   return h;
 }
 
+// What one passenger carries for us: things on the person first (phones, watches), then the bags.
+function carryList(t) {
+  const its = carriedBy(t.id); if (!its.length) return '';
+  const on = its.filter((i) => i.carry === 'person'); const bag = its.filter((i) => i.carry !== 'person');
+  const notes = (i) => `${i.noteD ? `<div class="cnote">${esc(i.noteD)}</div>` : ''}${i.noteP && isAdmin() ? `<div class="dim sm">Told the passenger: ${esc(i.noteP)}</div>` : ''}`;
+  let h = `<div class="carryl" data-key="cy-${t.id}"><b>Carries ${plural(its.length, 'item')}</b>${on.length ? ` <span class="dim">· ${on.length} on the person, ${on.filter((i) => i.got).length} collected</span>` : ''}`;
+  h += on.map((i) => `<div class="crow person" data-key="cr-${i.id}"><img src="${safeImg(i.photos?.[0]?.t || '')}" alt="" loading="lazy"><span class="grow"><b>${esc(itemLabel(i))}</b> <span class="cbadge person static">On person</span>${notes(i)}</span>${can('send') ? `<button class="btn sm ${i.got ? 'primary' : ''}" data-act="gotItem" data-id="${i.id}" aria-label="Got ${esc(itemLabel(i))}">${i.got ? '✓ Got it' : 'Got it'}</button>` : i.got ? '<span class="ok">✓ collected</span>' : ''}</div>`).join('');
+  if (bag.length) h += `<div class="crow bags"><span class="grow dim">${bag.map((i) => `${esc(numLabel(i))} ${esc(i.name || '')} <small>(${i.carry === 'hand' ? 'hand carry' : 'bag'})</small>`).join(', ')}</span></div>${bag.filter((i) => i.noteD || (isAdmin() && i.noteP)).map((i) => `<div class="crow"><span class="grow sm"><b>${esc(numLabel(i))}</b>${notes(i)}</span></div>`).join('')}`;
+  return h + '</div>';
+}
 function expensesBox(boss) {
   const es = S.expenses; const rs = (n) => 'Rs ' + Math.round(n).toLocaleString('en-PK');
   const total = es.reduce((a, e) => a + (Number(e.amount) || 0), 0);
@@ -204,6 +385,7 @@ function expensesBox(boss) {
 
 // The owner's main places, always on the first screen.
 function ownerBar() {
+  if (isDesk()) return '';
   const dev = (S.real || S.me).role === 'dev' && SPACE === 'test';
   return `<div class="ownbar" data-key="ownbar"><button class="btn" data-act="clients">Clients</button><button class="btn" data-act="people">Dispatchers and passengers</button><button class="btn" data-act="flights">All flights</button>${dev ? '<button class="btn" data-act="tryAs">Try as…</button>' : ''}${SPACE === 'test' ? '<button class="btn" data-act="demo">Fill with demo data</button>' : ''}</div>`;
 }
@@ -234,9 +416,17 @@ function vPassenger() {
   return `<div class="faces"><h1 style="font-size:30px">Hello ${esc(S.me.name)}</h1>${p.trips.map((t) => `<div class="box" data-key="pt-${esc(t.id)}"><h2 style="font-size:26px">${esc(t.flight.label)}</h2>
    <p style="font-weight:600">${t.flight.landAt ? 'Lands ' + esc(fmtLanding(t.flight.landAt)) : esc(fmtDate(t.flight.date))}</p>
    <div class="dgrid"><div><b>${t.checked}</b>checked bags</div><div><b>${t.hand}</b>hand carries</div>${t.weight ? `<div><b>${esc(t.weight)}</b>kg</div>` : ''}</div>
+   ${paxCarry(t)}
    <h3 style="font-size:20px;margin-top:10px">Who collects the luggage</h3>
    ${t.released ? (t.dispatchers.length ? t.dispatchers.map((d) => `<div class="row" style="margin-top:6px"><b class="grow">${esc(d.name)}${d.phone ? ' · ' + esc(fmtPhone(d.phone)) : ''}</b>${telLinks({ phone: d.phone }, true)}</div>`).join('') : '<p class="dim">The person is not chosen yet.</p>') : `<p class="dim">You will see the name and number here ${t.dueAt ? 'at ' + esc(fmtClock(t.dueAt)) + ' Pakistan time' : 'when it is released'}.</p>`}</div>`).join('')}
    <button class="btn" data-act="portalReload">Refresh</button></div>`;
+}
+
+function paxCarry(t) {
+  const its = t.carry || []; if (!its.length) return '';
+  const on = its.filter((i) => i.carry === 'person'); const bag = its.filter((i) => i.carry !== 'person');
+  const row = (i, big) => `<div class="crow ${big ? 'person' : ''}">${i.t ? `<img src="${safeImg(i.t)}" alt="" loading="lazy">` : ''}<span class="grow"><b>${esc(i.name || 'Item')}</b>${i.qty > 1 ? ' ×' + i.qty : ''} <span class="dim sm">${esc(CARRY[i.carry] || CARRY.checked)}</span>${i.noteP ? `<div class="cnote">${esc(i.noteP)}</div>` : ''}</span></div>`;
+  return `<h3 style="font-size:20px;margin-top:10px">Things you carry for us</h3>${on.length ? `<div class="carryl"><b>Keep these on you</b>${on.map((i) => row(i, true)).join('')}</div>` : ''}${bag.length ? `<div class="carryl small"><b>In your bags</b>${bag.map((i) => row(i, false)).join('')}</div>` : ''}`;
 }
 
 /* ---------- the client's own page ---------- */
@@ -273,7 +463,7 @@ function card(i) {
   const g = groupById(i.groupId); const sel = S.sel.has(i.id); const ph = i.photos || [];
   const edit = can('name');
   return `<div class="card ${sel ? 'sel' : ''}" data-key="it-${i.id}" data-iid="${i.id}">
- <div class="ph" data-tsel="${i.id}" role="button" tabindex="0" aria-pressed="${sel}" aria-label="Select item ${numLabel(i)}">${ph[0] ? `<img src="${safeImg(ph[0].t)}" alt="" draggable="false" loading="lazy" decoding="async">` : ''}<span class="num">${numLabel(i)}</span>${ph.length > 1 ? `<span class="stack">${ph.length} photos</span>` : ''}${g ? `<span class="gtag" style="--g:${gColor(g)}">${esc(gLabel(g))}</span>` : ''}${i.recv ? `<span class="recv r-${esc(i.recv)}">${esc(RECV[i.recv] || '')}</span>` : ''}<span class="ck">${sel ? '✓' : ''}</span>${i._pending ? `<span class="pend on-ph">${ICON.cloud}</span>` : ''}</div>
+ <div class="ph" data-tsel="${i.id}" role="button" tabindex="0" aria-pressed="${sel}" aria-label="Select item ${numLabel(i)}">${ph[0] ? `<img src="${safeImg(ph[0].t)}" alt="" draggable="false" loading="lazy" decoding="async">` : ''}<span class="num">${numLabel(i)}</span>${i.carrier ? `<span class="cbadge ${i.carry === 'person' ? 'person' : ''}" title="${esc(tripName(i.carrier))}">${esc(i.carry === 'person' ? 'On person' : i.carry === 'hand' ? 'Hand carry' : 'Bag')}${i.got ? ' ✓' : ''}</span>` : ''}${ph.length > 1 ? `<span class="stack">${ph.length} photos</span>` : ''}${g ? `<span class="gtag" style="--g:${gColor(g)}">${esc(gLabel(g))}</span>` : ''}${i.recv ? `<span class="recv r-${esc(i.recv)}">${esc(RECV[i.recv] || '')}</span>` : ''}<span class="ck">${sel ? '✓' : ''}</span>${i._pending ? `<span class="pend on-ph">${ICON.cloud}</span>` : ''}</div>
  <button class="zoom" data-act="view" data-id="${i.id}" aria-label="Open large">⤢</button>
  <div class="meta">${edit ? `<input class="nm" id="nm-${i.id}" data-name="${i.id}" value="${esc(i.name || '')}" placeholder="Name it, e.g. brown shoes" aria-label="Name"><input class="qt" id="qt-${i.id}" data-qty="${i.id}" inputmode="numeric" value="${esc(i.qty ?? '')}" placeholder="Qty" aria-label="Quantity">` : `<div class="nmt ${i.name ? '' : 'none'}">${esc(i.name || 'No name')}${Number(i.qty) > 1 ? ` ×${esc(i.qty)}` : ''}</div>`}${isAdmin() ? `<button class="del" data-act="delItem" data-id="${i.id}" aria-label="Delete item ${numLabel(i)}" title="Delete">${ICON.trash}</button>` : ''}</div></div>`;
 }
@@ -385,10 +575,11 @@ function filteredGroups() {
   let gs = S.groups.filter(matchGroup);
   if (f.city) gs = gs.filter((g) => lc(g.city) === lc(f.city));
   if (f.service) gs = gs.filter((g) => svcKey(g.service) === f.service);
-  if (f.status === 'open') gs = gs.filter((g) => !g.done);
+  if (S.gstage) gs = gs.filter((g) => bucketOf(g) === S.gstage);
+  else if (f.status === 'open') gs = gs.filter((g) => !g.done);
   if (f.status === 'sent') gs = gs.filter((g) => g.done);
   if (f.status === 'missing') gs = gs.filter((g) => !g.done && missing(g).length);
-  const by = { parcel: (a, b) => (a.pn || 1e9) - (b.pn || 1e9) || (a.at || 0) - (b.at || 0), newest: (a, b) => (b.at || 0) - (a.at || 0), oldest: (a, b) => (a.at || 0) - (b.at || 0), name: (a, b) => lc(a.name).localeCompare(lc(b.name)), city: (a, b) => lc(a.city).localeCompare(lc(b.city)) || lc(a.name).localeCompare(lc(b.name)) };
+  const by = { urgent: byUrgency, parcel: (a, b) => (a.pn || 1e9) - (b.pn || 1e9) || (a.at || 0) - (b.at || 0), newest: (a, b) => (b.at || 0) - (a.at || 0), oldest: (a, b) => (a.at || 0) - (b.at || 0), name: (a, b) => lc(a.name).localeCompare(lc(b.name)), city: (a, b) => lc(a.city).localeCompare(lc(b.city)) || lc(a.name).localeCompare(lc(b.name)) };
   return gs.sort(by[f.sort] || by.parcel);
 }
 // Owner: a saved client gets a parcel on this flight in one tap; no need to add them again.
@@ -406,14 +597,23 @@ function vGroups() {
   if (!S.groups.length) return h + '<div class="empty"><h2>No parcels yet</h2><p>Make one parcel for each client. Paste the person\'s message as it is; name, phones, address, city and service are filled in for you.</p></div>';
   const cities = [...new Set(S.groups.map((g) => g.city).filter(Boolean))].sort();
   const svcs = [...new Set(S.groups.map((g) => svcKey(g.service)))].sort(svcSort);
-  const f = S.gf;
-  h += searchBox('Search P3, name, phone, city, tracking, item');
-  h += `<div class="filters"><div class="seg">${[['open', 'To send'], ['missing', 'Missing details'], ['sent', 'Sent'], ['all', 'All']].map(([k, l]) => `<button class="${f.status === k ? 'on' : ''}" data-act="gf" data-k="status" data-v="${k}">${l}</button>`).join('')}</div>
+  const f = S.gf; const bc = bucketCounts(); const boss = isAdmin();
+  h += `<div class="pbar">${searchBox('Search P3, name, phone, city, tracking, item')}<div class="seg" aria-label="Show as">${[['table', 'Table'], ['board', 'Board'], ['cards', 'Cards']].map(([k, l]) => `<button class="${S.gview === k ? 'on' : ''}" data-act="gview" data-v="${k}">${l}</button>`).join('')}</div></div>`;
+  h += `<div class="chips stages">${[['', 'All'], ...BUCKETS.filter(([k]) => boss || k !== 'wait')].map(([k, l]) => `<button class="chip ${S.gstage === k ? 'on' : ''}" data-act="gstage" data-v="${k}">${l}${k && bc[k] ? ` <b>${bc[k]}</b>` : ''}</button>`).join('')}</div>`;
+  h += `<div class="filters">${S.gstage ? '' : `<div class="seg">${[['open', 'To send'], ['missing', 'Missing details'], ['sent', 'Sent'], ['all', 'All']].map(([k, l]) => `<button class="${f.status === k ? 'on' : ''}" data-act="gf" data-k="status" data-v="${k}">${l}</button>`).join('')}</div>`}
   <select data-gf="city" aria-label="City"><option value="">All cities</option>${cities.map((c) => `<option ${f.city === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-  <select data-gf="service" aria-label="Service"><option value="">All services</option>${svcs.map((c) => `<option ${f.service === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-  <select data-gf="sort" aria-label="Sort">${[['parcel', 'Parcel number'], ['oldest', 'Oldest first'], ['newest', 'Newest first'], ['name', 'Name A–Z'], ['city', 'City']].map(([k, l]) => `<option value="${k}" ${f.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  <select data-gf="service" aria-label="Courier"><option value="">All couriers</option>${svcs.map((c) => `<option ${f.service === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+  <select data-gf="sort" aria-label="Sort">${[['parcel', 'Parcel number'], ['urgent', 'Most urgent first'], ['oldest', 'Oldest first'], ['newest', 'Newest first'], ['name', 'Name A–Z'], ['city', 'City']].map(([k, l]) => `<option value="${k}" ${f.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+  ${S.gview === 'table' ? `<select data-gby aria-label="Group by"><option value="">No grouping</option><option value="courier" ${S.gby === 'courier' ? 'selected' : ''}>Group by courier</option><option value="city" ${S.gby === 'city' ? 'selected' : ''}>Group by city</option></select>` : ''}</div>`;
   const gs = filteredGroups();
-  return h + (gs.length ? `<div class="glist">${gs.map((g) => groupCard(g, false)).join('')}</div>` : '<div class="empty"><h2>Nothing here</h2><p>No parcel matches these filters.</p></div>');
+  if (!gs.length) return h + '<div class="empty"><h2>Nothing here</h2><p>No parcel matches these filters.</p></div>';
+  if (S.gview === 'board') return h + pboard(gs);
+  if (S.gview === 'cards') return h + `<div class="glist">${gs.map((g) => groupCard(g, false)).join('')}</div>`;
+  if (!S.gby) return h + ptable(gs);
+  const key = (g) => (S.gby === 'city' ? g.city || 'No city yet' : svcKey(g.service));
+  const by = {}; gs.forEach((g) => (by[key(g)] = by[key(g)] || []).push(g));
+  const ks = Object.keys(by).sort(S.gby === 'city' ? (a, b) => by[b].length - by[a].length || a.localeCompare(b) : svcSort);
+  return h + ks.map((k) => `<div class="sech" data-key="gb-${esc(k)}"><h2>${esc(k)}</h2><span class="dim">${plural(by[k].length, 'parcel')}</span></div>${ptable(by[k])}`).join('');
 }
 
 /* ---------- by service ---------- */
@@ -470,7 +670,7 @@ function selbar(on) {
   if (on && S.sel.size && S.tab !== 'service' && !layerCount()) {
     if (!sb) { sb = document.createElement('div'); sb.id = 'selbar'; sb.className = 'selbar'; document.body.appendChild(sb); }
     const grouped = [...S.sel].some((id) => groupById(S.items.find((i) => i.id === id)?.groupId));
-    sb.innerHTML = `<span class="grow">${S.sel.size} selected</span>${can('group') ? `<button class="btn sm primary" data-act="selToGroup">Put in parcel</button>${grouped ? '<button class="btn sm" data-act="selUngroup">Take out</button>' : ''}` : ''}${can('upload') && S.sel.size > 1 ? '<button class="btn sm" data-act="selCombine">Combine</button>' : ''}${aiAllowed() && can('name') ? '<button class="btn sm" data-act="aiNameSel">Name with AI</button>' : ''}${can('send') ? '<button class="btn sm" data-act="selRecv" data-v="ok">Received</button><button class="btn sm" data-act="selRecv" data-v="missing">Missing</button>' : ''}${isAdmin() ? '<button class="btn sm danger" data-act="selDelete">Delete</button>' : ''}<button class="btn sm" data-act="selClear">Clear</button>`;
+    sb.innerHTML = `<span class="grow">${S.sel.size} selected</span>${can('group') ? `<button class="btn sm primary" data-act="selToGroup">Put in parcel</button>${grouped ? '<button class="btn sm" data-act="selUngroup">Take out</button>' : ''}` : ''}${isAdmin() && S.trips.length ? '<button class="btn sm" data-act="selCarry">Carried by…</button>' : ''}${can('upload') && S.sel.size > 1 ? '<button class="btn sm" data-act="selCombine">Combine</button>' : ''}${aiAllowed() && can('name') ? '<button class="btn sm" data-act="aiNameSel">Name with AI</button>' : ''}${can('send') ? '<button class="btn sm" data-act="selRecv" data-v="ok">Received</button><button class="btn sm" data-act="selRecv" data-v="missing">Missing</button>' : ''}${isAdmin() ? '<button class="btn sm danger" data-act="selDelete">Delete</button>' : ''}<button class="btn sm" data-act="selClear">Clear</button>`;
   } else if (sb) sb.remove();
 }
 export { CITIES, SERVICES, mainSvc };

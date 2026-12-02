@@ -6,12 +6,12 @@ import {
   closeAll, choose, ask, pushLayer, closeTop, schedule, upd, put, del, w, D, saveLater, flushAll, logEv, newGroup, saveBook, lookupBook,
   moveItems, combine, clientByPhone, ensureClient, clientList, deleteItems, setDone, setStep, setFlight, nextTmp, getDoc, getDocs, collection, query, where, writeBatch,
   increment, deleteField, db, STEPS, DEFAULT_WA, DEFAULT_TRACK, FREE_BYTES, setDoc, updateDoc, C, safeImg,
-  commitUndos, auth, signOut, unsubscribeAll, exitViewAs, ROLE_LABEL, PRIVATE_FIELDS, landAtOf, addTrip, RECV, setRecv, AUTO_CHOICES, EXP_CATS, addExpense, isDispatcher, setFlightDispatchers, enterViewAs, SPACE,
+  commitUndos, CARRY, tripName, setCarry, gotItem, auth, signOut, unsubscribeAll, exitViewAs, ROLE_LABEL, PRIVATE_FIELDS, landAtOf, addTrip, RECV, setRecv, AUTO_CHOICES, EXP_CATS, addExpense, isDispatcher, setFlightDispatchers, enterViewAs, SPACE,
 } from './core.js';
-import { FIELDS, SERVICES, CITIES, phoneKey, isMobile, waNumber, findPhones, localParse, fixUp, matchSlips } from './parse.js';
+import { FIELDS, SERVICES, CITIES, phoneKey, isMobile, waNumber, findPhones, localParse, fixUp, matchSlips, slipCheck } from './parse.js';
 import { fullPhoto, cachePhoto, compressOne, handleFiles } from './images.js';
 import { api, readText, readBulk, readImage, nameItems, aiAllowed, readSlips, readReceipt } from './api.js';
-import { ICON, telLinks, pendingBadge } from './views.js';
+import { ICON, telLinks, pendingBadge, parcelHead } from './views.js';
 
 const LIVE = new Set(); // layers re-rendered from snapshots (B16)
 export function refreshOpenLayers() { LIVE.forEach((fn) => { try { fn(); } catch (e) { console.warn(e); } }); }
@@ -40,7 +40,7 @@ export function openGroupSheet(gid, assignIds = [], prefill = null) {
   const d = g || { name: '', phone: '', phone2: '', address: '', city: '', service: '', note: '', raw: '' };
   const eg = can('group') && !g?.locked, es = can('send');
   const ro = eg ? '' : 'readonly';
-  const sh = sheet(g ? 'Parcel ' + pLabel(g) : 'New parcel', `
+  const sh = sheet(g ? 'Parcel ' + pLabel(g) : 'New parcel', `${g ? '<div id="gs-top"></div>' : ''}
  ${eg ? `<label class="fld"><span>Paste one person's message as it is (one parcel)</span><textarea id="gs-raw" style="min-height:110px" placeholder="Ali Khan&#10;0300 1234567&#10;House 12, Street 4, Ali Town, Lahore&#10;TCS">${esc(d.raw || '')}</textarea></label>
  <div class="row" style="margin-bottom:8px"><button class="btn dark" id="gs-read">Fill in from the message</button>${aiAllowed() ? '<button class="btn" id="gs-shot">Read a screenshot</button>' : ''}<span class="status" id="gs-st"></span></div>
  <div id="gs-diff"></div>` : ''}
@@ -54,12 +54,13 @@ export function openGroupSheet(gid, assignIds = [], prefill = null) {
  ${eg ? `<div class="chips" id="gs-chips" style="margin:-4px 0 12px">${SERVICES.map((s) => `<button class="chip" data-svc="${s}">${s}</button>`).join('')}</div>` : ''}
  <label class="fld"><span>Note</span><input id="gs-note" value="${esc(d.note)}" placeholder="Fragile, wrap well" ${ro}></label>
  ${isAdmin() ? '<div class="rel cl" id="gs-client"></div>' : ''}
- ${g && es ? `<div class="box"><div class="two"><label class="fld"><span>Tracking number</span><input id="gs-tracking" value="${esc(g.tracking || '')}" autocomplete="off"></label><div class="two"><label class="fld"><span>Weight kg</span><input id="gs-weight" inputmode="decimal" value="${esc(g.weight ?? '')}"></label><label class="fld"><span>Charges Rs</span><input id="gs-charges" inputmode="numeric" value="${esc(g.charges ?? '')}"></label></div></div>
+ ${g && es ? `<div class="box"><div class="two"><div class="two"><label class="fld"><span>Tracking number</span><input id="gs-tracking" value="${esc(g.tracking || '')}" autocomplete="off"></label><label class="fld"><span>Booking code</span><input id="gs-code" value="${esc(g.bookCode || '')}" autocomplete="off"></label></div><div class="two"><label class="fld"><span>Weight kg</span><input id="gs-weight" inputmode="decimal" value="${esc(g.weight ?? '')}"></label><label class="fld"><span>Charges Rs</span><input id="gs-charges" inputmode="numeric" value="${esc(g.charges ?? '')}"></label></div></div>
+   ${isAdmin() && g.slipRead ? `<div class="sread" id="gs-sread"><span class="lab">Read from the slip</span>${['name', 'phone', 'address', 'city', 'service'].filter((k) => g.slipRead[k]).map((k) => `<div><span class="k">${({ name: 'Receiver', phone: 'Phone', address: 'Address', city: 'City', service: 'Courier' })[k]}</span>${esc(g.slipRead[k])}</div>`).join('')}${slipCheck(g.slipRead, g).length ? `<div class="slipwarn">Check: the slip has a different ${esc(slipCheck(g.slipRead, g).join(', '))}</div>` : ''}</div>` : ''}
    <div class="fld"><span class="lab">Status</span><div class="steps" id="gs-steps"></div></div>
    <div class="fld"><span class="lab">Booking slip photo</span><div class="row" id="gs-receipt"></div></div></div>` : ''}
  ${g ? '<div class="fld"><span class="lab">Items in this parcel</span><div id="gs-items"></div></div>' : ''}
  ${assignIds.length ? `<p class="status">${plural(assignIds.length, 'selected item')} will go into this parcel.</p>` : ''}
- <div class="row"><button class="btn primary grow" id="gs-save">${g ? 'Save' : 'Make parcel'}</button>${g && eg ? '<button class="btn danger" id="gs-del">Delete parcel</button>' : ''}</div>`, { onClose: () => LIVE.delete(live) });
+ <div class="row"><button class="btn primary grow" id="gs-save">${g ? 'Save' : 'Make parcel'}</button>${g && eg ? '<button class="btn danger" id="gs-del">Delete parcel</button>' : ''}</div>`, { side: !!g, onClose: () => LIVE.delete(live) });
   const F = (k) => sh.querySelector('#gs-' + k);
   const st = F('st');
   let aiState = null; // {ai, pending}
@@ -69,6 +70,7 @@ export function openGroupSheet(gid, assignIds = [], prefill = null) {
   const live = () => {
     const cur = g && groupById(g.id);
     if (g && !cur) { sh.querySelector('.sh-b').innerHTML = '<p class="dim">This parcel was deleted.</p>'; LIVE.delete(live); return; }
+    if (F('top')) morph(F('top'), parcelHead(cur));
     if (F('items')) {
       const its = itemsIn(g.id);
       morph(F('items'), its.length ? its.map((i) => `<div class="row irow"><img src="${safeImg(i.photos?.[0]?.t || '')}" alt=""><span class="grow">${numLabel(i)} ${esc(itemLabel(i))}</span>${eg ? `<button class="btn sm" data-out="${i.id}">Take out</button>` : ''}</div>`).join('') : '<p class="dim">No items yet. Drag photos onto this group.</p>');
@@ -188,6 +190,7 @@ export function openGroupSheet(gid, assignIds = [], prefill = null) {
     const extra = {};
     if (F('tracking')) {
       extra.tracking = F('tracking').value.trim();
+      extra.bookCode = F('code').value.trim();
       const wv = parseFloat(F('weight').value); extra.weight = wv > 0 ? wv : null;
       const cv = parseFloat(String(F('charges').value).replace(/,/g, '')); extra.charges = cv > 0 ? cv : null;
     }
@@ -255,6 +258,34 @@ export function openPickGroup(ids) {
 let VIEW = null;
 export const viewerOpen = () => !!VIEW;
 export function viewerNav(d) { VIEW?.nav(d); }
+// Owner: give the selected items to a passenger in one go.
+export function openCarry(ids) {
+  if (!isAdmin()) return;
+  if (!S.trips.length) { toast('Add the passengers on the Flight screen first'); return; }
+  let carry = 'checked';
+  const sh = sheet('Who carries them', `<p class="dim">${plural(ids.length, 'item')} selected.</p>
+   <label class="fld"><span>Passenger</span><select id="ca-trip">${S.trips.map((t) => `<option value="${t.id}">${esc(tripName(t.id))}</option>`).join('')}</select></label>
+   <div class="fld"><span class="lab">How</span><div class="seg" id="ca-how">${Object.entries(CARRY).map(([k, l]) => `<button data-c="${k}" class="${k === carry ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+   <label class="fld"><span>Note for the passenger (optional)</span><input id="ca-np" placeholder="Phone: keep it in your pocket, not in the bag"></label>
+   <label class="fld"><span>Note for the dispatcher (optional)</span><input id="ca-nd" placeholder="Collect from Hamza at arrivals"></label>
+   <div class="row"><button class="btn primary grow" id="ca-ok">Save</button><button class="btn" id="ca-none">Nobody carries them</button></div>`);
+  sh.querySelector('#ca-how').onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; carry = b.dataset.c; sh.querySelectorAll('#ca-how button').forEach((x) => x.classList.toggle('on', x === b)); };
+  sh.querySelector('#ca-ok').onclick = () => { setCarry(ids, sh.querySelector('#ca-trip').value, carry, sh.querySelector('#ca-np').value.trim(), sh.querySelector('#ca-nd').value.trim()); closeSheet(); toast('Saved'); };
+  sh.querySelector('#ca-none').onclick = () => { setCarry(ids, '', ''); closeSheet(); };
+}
+// Who carries an item and how, with a note for the passenger and one for the dispatcher.
+function carryBox(it) {
+  if (!S.trips.length && !it.carrier) return '';
+  if (isAdmin()) {
+    return `<div class="fld carrybox"><span class="lab">Who carries it</span><div class="row"><select id="vw-carrier" class="grow" aria-label="Passenger"><option value="">Nobody chosen</option>${S.trips.map((t) => `<option value="${t.id}" ${it.carrier === t.id ? 'selected' : ''}>${esc(tripName(t.id))}</option>`).join('')}</select>
+     <div class="seg">${Object.entries(CARRY).map(([k, l]) => `<button data-carry="${k}" class="${it.carrier && (it.carry || 'checked') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+     <div class="two" style="margin-top:8px"><label class="fld"><span>Note for the passenger</span><input id="vw-noteP" value="${esc(it.noteP || '')}" placeholder="Keep it in your pocket"></label><label class="fld"><span>Note for the dispatcher</span><input id="vw-noteD" value="${esc(it.noteD || '')}" placeholder="Check it switches on"></label></div></div>`;
+  }
+  if (!it.carrier && !it.noteD) return '';
+  return `<div class="fld carrybox"><span class="lab">Who carries it</span>${it.carrier ? `<b>${esc(tripName(it.carrier))}</b> · ${esc(CARRY[it.carry] || CARRY.checked)}` : ''}
+   ${it.noteD ? `<div class="cnote">Note: ${esc(it.noteD)}</div>` : ''}${it.noteP ? `<div class="dim sm">Passenger was told: ${esc(it.noteP)}</div>` : ''}
+   ${it.carrier && it.carry === 'person' && can('send') ? `<button class="btn sm ${it.got ? 'primary' : ''}" data-got style="margin-top:6px">${it.got ? '✓ Got it from the passenger' : 'Mark: got it from the passenger'}</button>` : ''}</div>`;
+}
 export function openViewer(id, order) {
   const sh = sheet('Item', '<div id="vw"></div>', { cls: 'wide', onClose: () => { flushAll(); LIVE.delete(draw); VIEW = null; } });
   const st = { id, order, ph: 0, loaded: null };
@@ -277,6 +308,7 @@ export function openViewer(id, order) {
  ${can('name') ? `<div class="row" style="flex-wrap:nowrap;margin-bottom:10px"><input id="vw-name" class="grow" value="${esc(it.name || '')}" placeholder="Name, e.g. small grey sneakers"><input id="vw-qty" style="width:80px" inputmode="numeric" value="${esc(it.qty ?? '')}" placeholder="Qty"></div>` : `<p style="font-weight:700;font-size:18px">${esc(itemLabel(it))}</p>`}
  <div class="fld"><span class="lab">Group</span><div class="gpick">${can('group') ? `<button data-vg="" class="${!groupById(it.groupId) ? 'on' : ''}">Not in a group</button>${S.groups.filter((g) => !g.done || g.id === it.groupId).map((g) => `<button data-vg="${g.id}" class="${it.groupId === g.id ? 'on' : ''}" style="--g:${gColor(g)}"><i></i>${esc(gLabel(g))}</button>`).join('')}<button data-vg="__new">+ New group</button>` : esc(gLabel(groupById(it.groupId)) || 'Not in a group')}</div></div>
  ${can('send') ? `<div class="fld"><span class="lab">Did it arrive?</span><div class="seg">${Object.entries(RECV).map(([k, l]) => `<button data-recv="${k}" class="${it.recv === k ? 'on' : ''}">${l}</button>`).join('')}<button data-recv="" class="${it.recv ? '' : 'on'}">Not checked</button></div></div>` : ''}
+ ${carryBox(it)}
  <div class="row">${can('upload') && ph.length > 1 ? '<button class="btn sm" id="vw-split">Make this photo its own item</button>' : ''}${isAdmin() ? `<button class="btn sm danger" id="vw-delp">${ph.length > 1 ? 'Delete this photo' : 'Delete this item'}</button>` : ''}${pendingBadge(it._pending)}</div>`;
     morph(box, html);
     if (cur && !archived && st.loaded?.[0] !== cur.p) {
@@ -286,10 +318,12 @@ export function openViewer(id, order) {
   }
   LIVE.add(draw); draw();
   box.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('[data-k],[data-nav],[data-vg],[data-recv],#vw-split,#vw-delp'); if (!t) return;
+    const t = ev.target.closest('[data-k],[data-nav],[data-vg],[data-recv],[data-carry],[data-got],#vw-split,#vw-delp'); if (!t) return;
     const it = S.items.find((i) => i.id === st.id); if (!it) return; const ph = it.photos || []; const cur = ph[st.ph];
     if (t.dataset.k) { st.ph = Number(t.dataset.k); resetZoom(); draw(); }
     else if (t.dataset.recv !== undefined) setRecv([it.id], t.dataset.recv);
+    else if (t.dataset.carry) { if (it.carrier) upd('items/' + it.id, { carry: t.dataset.carry }); else toast('Choose the passenger first'); }
+    else if (t.dataset.got !== undefined) gotItem(it.id);
     else if (t.dataset.nav) nav(Number(t.dataset.nav));
     else if (t.dataset.vg !== undefined) { if (t.dataset.vg === '__new') { closeSheet(); openGroupSheet(null, [it.id]); return; } moveItems([it.id], t.dataset.vg, true); }
     else if (t.id === 'vw-split') {
@@ -309,6 +343,12 @@ export function openViewer(id, order) {
     const it = S.items.find((i) => i.id === st.id); if (!it) return;
     if (ev.target.id === 'vw-name') saveLater('items/' + it.id, { name: ev.target.value.trim() });
     if (ev.target.id === 'vw-qty') { const v = parseInt(ev.target.value, 10); saveLater('items/' + it.id, { qty: v > 0 ? v : null }); }
+    if (ev.target.id === 'vw-noteP') saveLater('items/' + it.id, { noteP: ev.target.value.trim() });
+    if (ev.target.id === 'vw-noteD') saveLater('items/' + it.id, { noteD: ev.target.value.trim() });
+  });
+  box.addEventListener('change', (ev) => {
+    const it = S.items.find((i) => i.id === st.id); if (!it || ev.target.id !== 'vw-carrier') return;
+    setCarry([it.id], ev.target.value, it.carry || 'checked');
   });
   // Gestures: swipe left/right to move, pinch or double-tap to zoom, drag to pan when zoomed.
   const pts = new Map(); let start = null, pinch0 = null, lastTap = 0;
@@ -660,6 +700,14 @@ function copyBox(title, text, note, attrs = '', phone = '') {
   sh.querySelector('#cp-btn').onclick = () => copy(text, 'Copied. Paste it in WhatsApp or WeChat.');
   return sh;
 }
+export function showSharedLink() {
+  copyBox('Client link', sharedText(), 'One message for all clients. Each one types their phone number and sees only their own parcels.');
+}
+export function toggleShared() {
+  const off = !S.cfg.sharedOff;
+  w(setDoc(D('config/main'), { sharedOff: off }, { merge: true }), 'config');
+  toast(off ? 'Only personal links work now' : 'The shared client link works');
+}
 export function showMyLink(key) {
   if (!key) { toast('Your link is not saved on this device. Ask the owner for a new one.'); return; }
   copyBox('Your private link', linkOf(key), 'This link opens Amanat as you. Keep it somewhere safe: you need it, with your code, to log in on another phone or laptop.');
@@ -821,27 +869,39 @@ export async function openSlips() {
   st.className = 'status' + (r.why ? ' err' : '');
   st.textContent = r.why ? `AI could not read the slips (${r.why}). Choose the parcel for each one.` : `AI read ${got} of ${slips.length}. Check each one, then save.`;
   const num = (v) => (Number(v) > 0 ? Number(v) : '');
+  const kv = (l, v) => (v ? `<div><span class="k">${l}</span>${esc(v)}</div>` : '');
   sh.querySelector('#sl-list').innerHTML = slips.map((x, k) => { const d = x.read || {}; return `<div class="bk slip" data-k="${k}"><img class="rthumb" src="${safeImg(x.t)}" alt="Slip ${k + 1}"><div class="grow">
-    <div class="dim" style="font-size:13px;margin-bottom:4px">${esc([d.name, d.city, d.phone, d.service].filter(Boolean).join(' · ') || 'Nothing read from this slip')}</div>
+    ${x.read ? `<div class="sread">${kv('Receiver', d.name)}${kv('Phone', d.phone)}${kv('Address', d.address)}${kv('City', d.city)}${kv('Courier', d.service)}${kv('Weight', Number(d.weight) > 0 ? d.weight + ' kg' : '')}</div>` : '<div class="dim" style="font-size:13px;margin-bottom:4px">Nothing read from this slip</div>'}
     <select data-f="gid" aria-label="Parcel for slip ${k + 1}"><option value="">No parcel (do not save)</option>${gs.map((g) => `<option value="${g.id}" ${guess[k] === g.id ? 'selected' : ''}>${esc(pLabel(g))} ${esc(g.locked ? '(receiver hidden)' : gTitle(g))}${g.city ? ', ' + esc(g.city) : ''}${g.receipt ? ' (has a slip)' : ''}</option>`).join('')}</select>
-    <div class="two"><input data-f="tracking" value="${esc(d.tracking || '')}" placeholder="Tracking number"><input data-f="charges" inputmode="numeric" value="${esc(num(d.charges))}" placeholder="Charges Rs"></div></div></div>`; }).join('')
+    <div class="slipwarn" data-w="${k}"></div>
+    <div class="three"><label class="fld"><span>Tracking number</span><input data-f="tracking" value="${esc(d.tracking || '')}" autocomplete="off"></label><label class="fld"><span>Booking code</span><input data-f="code" value="${esc(d.code || '')}" autocomplete="off"></label><label class="fld side"><span>Amount Rs</span><input data-f="charges" inputmode="numeric" value="${esc(num(d.charges))}"></label></div></div></div>`; }).join('')
     + '<button class="btn primary wide" id="sl-save">Save</button>';
   const btn = sh.querySelector('#sl-save');
-  const count = () => { const n = [...sh.querySelectorAll('[data-f=gid]')].filter((x) => x.value).length; btn.textContent = `Save ${plural(n, 'slip')}`; btn.disabled = !n; };
+  const warnOf = (el) => slipCheck(slips[Number(el.dataset.k)].read, groupById(el.querySelector('[data-f=gid]').value));
+  const count = () => {
+    const els = [...sh.querySelectorAll('.slip')];
+    els.forEach((el) => { const w2 = warnOf(el); el.querySelector('.slipwarn').innerHTML = w2.length ? `Check: the slip has a different ${esc(w2.join(', '))}` : ''; el.classList.toggle('bad', !!w2.length); });
+    const n = els.filter((x) => x.querySelector('[data-f=gid]').value).length; btn.textContent = `Save ${plural(n, 'slip')}`; btn.disabled = !n;
+  };
   sh.addEventListener('change', count); count();
   btn.onclick = async () => {
-    const rows = [...sh.querySelectorAll('.slip')].map((el) => ({ x: slips[Number(el.dataset.k)], gid: el.querySelector('[data-f=gid]').value, tracking: el.querySelector('[data-f=tracking]').value.trim(), charges: parseFloat(el.querySelector('[data-f=charges]').value) })).filter((r2) => r2.gid);
+    const rows = [...sh.querySelectorAll('.slip')].map((el) => ({ x: slips[Number(el.dataset.k)], gid: el.querySelector('[data-f=gid]').value, tracking: el.querySelector('[data-f=tracking]').value.trim(), code: el.querySelector('[data-f=code]').value.trim(), charges: parseFloat(el.querySelector('[data-f=charges]').value), bad: warnOf(el).length })).filter((r2) => r2.gid);
     if (new Set(rows.map((r2) => r2.gid)).size < rows.length) { toast('Two slips have the same parcel. Each parcel takes one slip.'); return; }
+    const bad = rows.filter((r2) => r2.bad).length;
+    if (bad && !(await ask(`${plural(bad, 'slip')} do not match the parcel (phone, city or name). Save anyway?`, 'Save anyway'))) return;
     const skipped = slips.length - rows.length;
     if (skipped && !(await ask(`${plural(skipped, 'slip')} with no parcel will not be saved. Continue?`, 'Save the rest'))) return;
-    for (const { x, gid, tracking, charges } of rows) {
+    for (const { x, gid, tracking, code, charges } of rows) {
       const g = groupById(gid); if (!g) continue; const pid = rid();
       put('receipts/' + pid, { fid: S.fid, gid, d: x.full, at: now() }); cachePhoto(pid, x.full);
       if (g.receipt?.p) del('receipts/' + g.receipt.p);
       const patch = { receipt: { p: pid, t: x.t }, 'steps.booked': g.steps?.booked || { at: now(), by: S.me.uid } };
       if (tracking) patch.tracking = tracking;
+      if (code) patch.bookCode = code;
       if (charges > 0) patch.charges = charges;
       if (!g.weight && Number(x.read?.weight) > 0) patch.weight = Number(x.read.weight);
+      // What AI read off the slip, kept with the receiver's private details (owner only).
+      if (isAdmin() && x.read) { const d = x.read; patch.slipRead = { name: d.name || '', phone: d.phone || '', address: d.address || '', city: d.city || '', tracking: d.tracking || '', code: d.code || '', service: d.service || '', charges: Number(d.charges) || 0, weight: Number(d.weight) || 0 }; }
       upd('groups/' + gid, patch);
     }
     logEv(`added ${plural(rows.length, 'booking slip')}`);
@@ -886,8 +946,8 @@ export function openExpense() {
 const aiAllowedFor = () => S.me?.role === 'client' && navigator.onLine;
 
 /* =================== clients (owner) =================== */
-const sharedLink = () => `${location.origin}/#c`;
-const sharedText = () => `Assalam o Alaikum. See your parcels and keep your delivery address up to date here:\n${sharedLink()}\nOpen it and type your phone number.`;
+export const sharedLink = () => `${location.origin}/#c`;
+export const sharedText = () => `Assalam o Alaikum. See your parcels and keep your delivery address up to date here:\n${sharedLink()}\nOpen it and type your phone number.`;
 const personalLink = (key) => `${location.origin}/#p=${key}`;
 const personalText = (c, key) => `Assalam o Alaikum ${c.name || ''}. Your parcels from Amanat, and your delivery address:\n${personalLink(key)}\nThis link is only for you. Please do not forward it.`;
 export function openClients() {
@@ -910,7 +970,7 @@ export function openClients() {
   sh.querySelector('#cs-q').addEventListener('input', draw);
   sh.addEventListener('click', (ev) => { const b = ev.target.closest('[data-cl]'); if (b) manageClient(b.dataset.cl); });
 }
-function manageClient(id) {
+export function manageClient(id) {
   const c = S.people.find((x) => x.id === id); if (!c) return;
   const sh = sheet(c.name || 'Client', `
   <div class="two"><label class="fld"><span>Name</span><input id="mc-name" value="${esc(c.name || '')}"></label><label class="fld"><span>Phone</span><input id="mc-phone" type="tel" value="${esc(c.phone || '')}"></label></div>
@@ -995,10 +1055,10 @@ export async function fillDemo() {
       await setDoc(D('trips/' + tid), { fid, dids: [dis.id], checked: 2, hand: 1, weight: 38, auto: 10, dueAt: landAt - 600000, gotChecked: day < 0 ? 2 : 0, gotHand: day < 0 ? 1 : 0, at: now() });
       await setDoc(D('tripsPrivate/' + tid), { fid, dids: [dis.id], pid: pas.id, name: pas.name, phone: pas.phone, released: day < 0, rel: day < 0 ? [dis.id] : [], dueAt: landAt - 600000 });
       const ids = [];
-      for (const [k, [col, name, qty]] of things.entries()) {
+      for (const [k, [col, name, qty, cy]] of things.entries()) {
         const ph = demoPhoto(col, name); const pid = rid(), iid = rid(); ids.push(iid);
         await setDoc(D('photos/' + pid), { fid, d: ph.full, at: now() });
-        await setDoc(D('items/' + iid), { fid, dids: [dis.id], n: k + 1, name: name.toLowerCase(), qty: qty || 1, photos: [{ p: pid, t: ph.thumb, s: ph.full.length }], groupId: '', at: now() + k, by: S.me.uid });
+        await setDoc(D('items/' + iid), { fid, dids: [dis.id], n: k + 1, name: name.toLowerCase(), qty: qty || 1, photos: [{ p: pid, t: ph.thumb, s: ph.full.length }], groupId: '', at: now() + k, by: S.me.uid, ...(cy ? { carrier: tid, carry: cy[0], noteP: cy[1] || '', noteD: cy[2] || '' } : {}) });
       }
       for (const [k, [ci, from, to]] of parcels.entries()) {
         const c = clients[ci], gid = rid(), done = sentIdx.includes(k);
@@ -1011,7 +1071,7 @@ export async function fillDemo() {
     // Last week: Abdullah's seed packets were not sent; Sana's parcel went.
     await flight('DEMO PK 851', -7, [['#1E8757', 'Seeds', 6], ['#8440A8', 'Dress']], [[0, 0, 1], [1, 1, 2]], [1]);
     // Tomorrow: more for Abdullah (try "Send together"), Sana, Hassan (no address yet), and two items not sorted.
-    const fid = await flight('DEMO PK 853', 1, [['#C3362B', 'Shoes'], ['#2D6FC7', 'Phone case', 2], ['#1E8757', 'Seeds', 4], ['#D99A00', 'Charger'], ['#12918F', 'Watch'], ['#C75B12', 'Toy car'], ['#4F6475', 'Drone']], [[0, 0, 3], [1, 3, 4], [2, 4, 5]], []);
+    const fid = await flight('DEMO PK 853', 1, [['#C3362B', 'Shoes', 1, ['checked']], ['#2D6FC7', 'Phone case', 2, ['checked']], ['#1E8757', 'Seeds', 4], ['#D99A00', 'Charger', 1, ['hand']], ['#12918F', 'Watch', 1, ['person', 'Wear it on your wrist, do not pack it', 'Collect from Khalil at arrivals']], ['#C75B12', 'Toy car'], ['#4F6475', 'Drone', 1, ['person', 'Keep it in your hand carry bag, battery out', 'Battery is separate, check both']]], [[0, 0, 3], [1, 3, 4], [2, 4, 5]], []);
     setFlight(fid);
     t.remove(); toast('Demo ready: two flights. On Send you will see Abdullah\'s parcel left from last week. Items 6 and 7 are not sorted yet.', { ms: 8000 });
     S.tab = 'flight'; schedule();

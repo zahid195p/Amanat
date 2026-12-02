@@ -93,7 +93,7 @@ service cloud.firestore {
         allow create: if bossW() || (dispW() && request.resource.data.fid is string
           && pid() in request.resource.data.dids && onFlight(request.resource.data.fid)
           && request.resource.data.get('groupId', '') == '');
-        allow update: if bossW() || (mine() && writer() && diff().hasOnly(['name', 'qty', 'note', 'photos', 'n', 'recv', 'groupId']));
+        allow update: if bossW() || (mine() && writer() && diff().hasOnly(['name', 'qty', 'note', 'photos', 'n', 'recv', 'groupId', 'got']));
         allow delete: if bossW();
       }
       // Full-size photos and booking slips are fetched one by one by id (ids are random).

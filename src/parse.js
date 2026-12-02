@@ -116,6 +116,16 @@ export function slipScore(slip, g) {
   if (g.receipt) score -= 15;
   return score;
 }
+// What on a slip does not fit the parcel it is being saved to (wrong phone, city or name).
+export function slipCheck(slip, g) {
+  const out = []; if (!slip || !g || g.locked) return out;
+  const k = phoneKey(slip.phone);
+  if (k && String(g.phone || '').replace(/\D/g, '') && ![g.phone, ...String(g.phone2 || '').split(',')].some((p) => phoneKey(p) === k)) out.push('phone ' + slip.phone);
+  if (slip.city && g.city && words(slip.city).join(' ') !== words(g.city).join(' ')) out.push('city ' + slip.city);
+  const a = words(slip.name), b = words(g.name);
+  if (a.length && b.length && !a.some((w) => b.includes(w))) out.push('name ' + slip.name);
+  return out;
+}
 export function matchSlips(slips, groups) {
   const pairs = [];
   slips.forEach((s, i) => groups.forEach((g) => { const sc = slipScore(s, g); if (sc >= 60) pairs.push([sc, i, g.id]); }));

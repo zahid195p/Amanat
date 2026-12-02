@@ -101,7 +101,7 @@ ok(await until(o, () => /not shared with dispatcher/.test(document.querySelector
 // second parcel
 await o.click('[data-act=tab][data-v=groups]'); await o.click('[data-act=newGroupSel]');
 await o.fill('#gs-raw', 'Sana Bibi\n0345 1234567\nHouse 5 Gulberg III Lahore\nDaewoo'); await o.click('#gs-read'); await wait(300); await o.click('#gs-save');
-ok(await until(o, () => document.querySelectorAll('.gcard .pno').length === 2 && ![...document.querySelectorAll('.gcard .pno')].some((x) => x.textContent.includes('~'))), 'second parcel numbered P2');
+ok(await until(o, () => document.querySelectorAll('#view .ptab .pno').length === 2 && ![...document.querySelectorAll('#view .ptab .pno')].some((x) => x.textContent.includes('~'))), 'second parcel numbered P2 (Parcels table)');
 // put Bilal on the flight
 await o.click('[data-act=flights]');
 await o.click('[data-disp] >> text=Bilal');
@@ -113,6 +113,8 @@ const [B, b] = await open(375, 760, true);
 await b.goto(URL);
 ok(await until(b, () => /Open your private link/.test(document.body.innerText)) && !/Tayyab|Bilal|Zahid|Abdullah/.test(await text(b)), 'without a link: no names, only "open your private link"');
 await login(b, d1.key, d1.pin);
+ok(await until(b, () => /To do/.test(document.body.innerText) && !!document.querySelector('.strip'), null, 20000), 'dispatcher opens on To do');
+await b.click('[data-act=tab][data-v=photos]');
 ok(await until(b, () => document.querySelectorAll('.card').length === 4, null, 20000), 'dispatcher sees the 4 items of his flight');
 await b.click('[data-act=tab][data-v=service]');
 ok(await until(b, () => document.querySelectorAll('.parcel').length === 2), 'dispatcher sees both parcels');
@@ -235,9 +237,9 @@ await o.click('#gs-save');
 ok(await until(o, () => /Client: Qasim Imtiaz/.test(document.body.innerText) && /Slip and tracking hidden from client/.test(document.body.innerText)), 'parcel shows its client; slip starts hidden from him');
 // the one shared client link
 await o.click('[data-act=menu]'); await o.click('[data-act=clients]');
-ok(await until(o, () => /One link for all clients/.test(document.body.innerText) && /Qasim Imtiaz/.test(document.body.innerText) && /Sana Bibi/.test(document.body.innerText) && /has not opened the link yet/.test(document.body.innerText)), 'Clients list: made automatically from the parcels, nobody added by hand');
+ok(await until(o, () => /One link for all clients/.test(document.body.innerText) && /Qasim Imtiaz/.test(document.body.innerText) && /Sana Bibi/.test(document.body.innerText) && /Not opened yet/.test(document.body.innerText)), 'Clients page: made automatically from the parcels, nobody added by hand');
 ok(await o.evaluate(() => /wa\.me\/\?text=.*%23c/.test(document.querySelector('.box a.wa')?.href || '')), 'one shared client link with a WhatsApp button');
-await o.keyboard.press('Escape');
+await o.click('#rail [data-act=tab][data-v=service]');
 const [K, k] = await open(375, 760, true);
 await k.goto(URL + '#c'); await k.waitForSelector('#cl-phone');
 await k.fill('#cl-phone', '0399 0000000'); await k.click('[data-act=clientStep]');
@@ -287,7 +289,7 @@ ok(await until(k3, () => /Hello Sana Bibi/.test(document.body.innerText) && /Gul
 await K3.close();
 // personal link fallback, and the owner closing the shared link for one client
 await o.click('[data-act=menu]'); await o.click('[data-act=clients]');
-ok(await until(o, () => /Qasim Imtiaz[\s\S]*has opened the link/.test(document.body.innerText)), 'owner sees that Qasim has opened the link');
+ok(await until(o, () => /Qasim Imtiaz[\s\S]*Opened the link/.test(document.body.innerText)), 'owner sees that Qasim has opened the link');
 await o.click('[data-key^="cl-"]:has-text("Qasim") [data-cl]');
 await o.click('#mc-link');
 await o.waitForSelector('#cp-text[data-key]');
@@ -315,6 +317,7 @@ ok(await until(b, () => document.querySelectorAll('.bk.slip').length === 2 && /C
 ok(await b.evaluate(() => /receiver hidden/.test(document.querySelector('.bk.slip select').innerText) && !/Qasim/.test(document.querySelector('.bk.slip select').innerText)), 'the parcel list in the slip screen still hides unreleased receivers');
 await b.selectOption('.bk.slip:nth-child(1) [data-f=gid]', ids.groups[1]);
 await b.fill('.bk.slip:nth-child(1) [data-f=tracking]', 'DW777'); await b.fill('.bk.slip:nth-child(1) [data-f=charges]', '450');
+await b.fill('.bk.slip:nth-child(1) [data-f=code]', 'BK-55');
 await b.click('#sl-save'); await b.click('[data-ch="1"]');
 ok(await until(o, () => /DW777/.test(document.body.innerText) && /Rs 450/.test(document.body.innerText) && /Booked/.test(document.querySelector('[data-key="sec-Daewoo"]')?.innerText || ''), null, 20000), 'slip saved on the chosen parcel: owner sees tracking, charges and "Booked"');
 await b.click('[data-act=tab][data-v=flight]'); await b.click('[data-act=addExpense]');
@@ -328,6 +331,33 @@ ok(await b.evaluate(() => /My expenses · Rs 1,200/.test(document.body.innerText
 const ed = await b.evaluate(async () => await window.__t.list('expenses'));
 ok(ed === 'permission-denied', 'going around the app: the full expense list is refused to a dispatcher');
 await o.click('[data-act=tab][data-v=service]'); await b.click('[data-act=tab][data-v=service]');
+
+/* ---------- 6e. desk screens: needs action, booking code search, what the passenger carries ---------- */
+await o.click('#rail [data-act=tab][data-v=needs]');
+ok(await until(o, () => /Needs action/.test(document.querySelector('#view h1')?.textContent || '') && document.querySelectorAll('#view .strip .st').length >= 5 && !!document.querySelector('#view .ptab .pr')), 'Needs action: summary tiles and the parcel table with progress');
+await o.click('#rail [data-act=gstage][data-v=booked]');
+ok(await until(o, () => /DW777/.test(document.querySelector('#view .ptab')?.innerText || '') && document.querySelectorAll('#view .ptab tbody tr').length === 1), 'left panel: Booked lists only the booked parcel');
+await o.click('[data-act=gstage][data-v=""]'); await o.fill('#q', 'BK-55');
+ok(await until(o, () => document.querySelectorAll('#view .ptab tbody tr').length === 1 && /DW777/.test(document.querySelector('#view .ptab').innerText)), 'the booking code from the slip is saved and can be searched');
+await o.fill('#q', '');
+await o.click('[data-act=gview][data-v=board]');
+ok(await until(o, () => document.querySelectorAll('#view .kcol').length >= 3), 'Parcels as a board, one column per stage');
+await o.click('[data-act=gview][data-v=table]');
+await o.click('#view .ptab tbody tr:has-text("DW777")');
+ok(await until(o, () => !!document.querySelector('#sheets .sheet-wrap.side #gs-top .pr') && document.querySelector('#gs-code')?.value === 'BK-55'), 'a parcel opens in the side panel with its progress and booking code');
+await o.keyboard.press('Escape');
+await o.click('#rail [data-act=tab][data-v=photos]'); await o.click('[data-act=show][data-v=all]');
+await o.click('.card:nth-child(1) .ph'); await o.click('#selbar [data-act=selCarry]');
+await o.selectOption('#ca-trip', { label: 'Hamza' }); await o.click('#ca-how [data-c=person]');
+await o.fill('#ca-np', 'Keep it in your pocket'); await o.fill('#ca-nd', 'Check it switches on'); await o.click('#ca-ok');
+ok(await until(o, () => /On person/.test(document.querySelector('.card:nth-child(1) .cbadge')?.textContent || ''), null, 10000), 'owner gives an item to Hamza to carry on his person');
+await o.click('#rail [data-act=tab][data-v=flight]');
+ok(await until(o, () => /Carries 1 item/.test(document.querySelector('.trip')?.innerText || '') && /Keep it in your pocket/.test(document.querySelector('.trip').innerText)), 'Flight: what Hamza carries, with the notes');
+await b.click('[data-act=tab][data-v=flight]');
+ok(await until(b, () => /Check it switches on/.test(document.body.innerText) && !/Keep it in your pocket/.test(document.body.innerText), null, 15000), 'dispatcher sees the item on Hamza with the note meant for him');
+await b.click('[data-act=gotItem]');
+ok(await until(o, () => /1 on the person, 1 collected/.test(document.querySelector('.trip')?.innerText || ''), null, 15000), 'dispatcher ticks it as collected; owner sees it');
+await o.click('#rail [data-act=tab][data-v=service]'); await b.click('[data-act=tab][data-v=service]');
 
 /* ---------- 7. view as ---------- */
 await a.reload();
@@ -354,6 +384,7 @@ await a.click('[data-act=exitView]');
 await a.click('[data-act=menu]'); await a.click('[data-act=people]');
 await a.click('.prow:has-text("Hamza") [data-pp]'); await a.click('#mp-view');
 ok(await until(a, () => /Viewing as Hamza/.test(document.body.innerText) && /PK 853/.test(document.body.innerText) && /Bilal/.test(document.body.innerText), null, 15000), 'view as the passenger shows his page');
+ok(await a.evaluate(() => /Things you carry for us/.test(document.body.innerText) && /Keep these on you/.test(document.body.innerText) && /Keep it in your pocket/.test(document.body.innerText) && !/Check it switches on|Qasim|Sana/.test(document.body.innerText)), 'passenger sees what he carries and his note, not the dispatcher note or receivers');
 await a.click('[data-act=exitView]');
 
 /* ---------- 8. offline (owner): nothing is lost ---------- */
@@ -370,7 +401,7 @@ ok(await until(o, () => /Ali Khan/.test(document.body.innerText), null, 20000), 
 await o.screenshot({ path: `${shots}/o-offline.png` });
 await O.setOffline(false); await o.evaluate(() => window.dispatchEvent(new Event('online')));
 ok(await until(o, () => /Online/.test(document.querySelector('#hdr').innerText), null, 40000), 'back online: synced');
-ok(await until(o, () => { const p = [...document.querySelectorAll('.gcard .pno')].map((x) => x.textContent); return p.length === 4 && !p.some((t) => t.includes('~')) && new Set(p).size === 4; }, null, 25000), 'offline parcel got a real, unique number');
+ok(await until(o, () => { const p = [...document.querySelectorAll('#view .ptab .pno')].map((x) => x.textContent); return p.length === 4 && !p.some((t) => t.includes('~')) && new Set(p).size === 4; }, null, 25000), 'offline parcel got a real, unique number');
 await b.click('[data-act=tab][data-v=photos]'); await b.click('[data-act=show][data-v=all]');
 ok(await until(b, () => document.querySelectorAll('.card').length === 6, null, 25000), 'offline photos reach the dispatcher');
 await until(b, () => ![...document.querySelectorAll('.card .num')].some((x) => x.textContent.includes('~')), null, 25000);
@@ -388,8 +419,8 @@ ok(await until(b, () => !document.querySelector('.counter')) && (await b.evaluat
 
 /* ---------- 9b. demo data, parcels left from an earlier flight, saved clients, try as ---------- */
 await o.click('[data-act=tab][data-v=flight]');
-ok(await until(o, () => /Clients/.test(document.querySelector('.ownbar')?.innerText || '') && /Fill with demo data/.test(document.querySelector('.ownbar')?.innerText || '')), 'Flight screen: main buttons in one row, demo data on the test site');
-await o.click('.ownbar [data-act=demo]'); await o.click('[data-ch="1"]');
+ok(await until(o, () => /Clients/.test(document.querySelector('#rail')?.innerText || '') && /Fill with demo data/.test(document.querySelector('#rail')?.innerText || '')), 'left panel: Clients and demo data on the test site');
+await o.click('#rail [data-act=demo]'); await o.click('[data-ch="1"]');
 ok(await until(o, () => /Demo ready/.test(document.querySelector('#toasts').innerText) && /DEMO PK 853/.test(document.querySelector('#hdr').innerText), null, 60000), 'demo data: two flights made in one tap');
 await o.click('[data-act=tab][data-v=service]');
 ok(await until(o, () => /Left from earlier flights/.test(document.body.innerText) && /From DEMO PK 851, not sent yet/.test(document.body.innerText), null, 20000), 'Send: Abdullah\'s unsent parcel from last week is listed at the top');
@@ -401,7 +432,7 @@ await o.fill('#cq', 'Imran');
 ok(await until(o, () => /Imran Shah/.test(document.querySelector('.hits')?.innerText || '')), 'Parcels: a saved client is found by name');
 await o.click('[data-act=addClientParcel]');
 if (await until(o, () => /Send together\?/.test(document.body.innerText), null, 3000)) { ok(true, 'asked first: this client still has an unsent parcel'); await o.click('[data-ch="0"]'); }
-ok(await until(o, () => [...document.querySelectorAll('.gcard')].some((c) => /Imran Shah/.test(c.innerText) && /Khyber Bazaar/.test(c.innerText)), null, 15000), 'adding a saved client makes his parcel on this flight with his saved address');
+ok(await until(o, () => [...document.querySelectorAll('#view tr, .gcard')].some((c) => /Imran Shah/.test(c.innerText) && /Khyber Bazaar/.test(c.innerText)), null, 15000), 'adding a saved client makes his parcel on this flight with his saved address');
 await o.click('[data-act=tab][data-v=photos]'); await o.click('[data-act=show][data-v=un]');
 await until(o, () => document.querySelectorAll('.card').length === 2);
 await o.click('.card:nth-child(1) .ph'); await o.click('#selbar [data-act=selToGroup]');
@@ -417,7 +448,7 @@ ok(await until(a, () => /trying the app as Bilal \(demo\)/.test(document.body.in
 await a.click('[data-act=tryAs]'); await a.click('[data-ta]:has-text("Abdullah Khan")');
 ok(await until(a, () => /trying the app as Abdullah Khan/.test(document.body.innerText) && /Hello Abdullah Khan/.test(document.body.innerText), null, 20000), 'Try as: then the demo client, straight to his page');
 await a.click('[data-act=exitView]');
-ok(await until(a, () => !/trying the app as/.test(document.body.innerText) && !!document.querySelector('.tabs, #tabs:not([hidden])'), null, 20000), 'Back to me');
+ok(await until(a, () => !/trying the app as/.test(document.body.innerText) && !!document.querySelector('#rail:not([hidden]), #tabs:not([hidden])'), null, 20000), 'Back to me');
 // phone-size look at the owner's screens
 const [OP, op] = await open(375, 760, true);
 await login(op, owner.key, owner.pin); await until(op, () => !!document.querySelector('#tabs:not([hidden])'), null, 20000);

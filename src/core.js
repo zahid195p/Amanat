@@ -25,7 +25,7 @@ const DISPATCHER_CAN = { upload: true, name: true, send: true, ai: true, group: 
 // Receiver details live in a separate locked document (groupsPrivate) until the owner releases them.
 export const PRIVATE_FIELDS = ['name', 'phone', 'phone2', 'address', 'raw'];
 // Also in the locked document: the client this parcel belongs to, and what that client may see.
-const PRIVATE_EXTRA = ['cid', 'slipOk', 'pickOk'];
+const PRIVATE_EXTRA = ['cid', 'slipOk', 'pickOk', 'slipRead'];
 export const DEFAULT_WA = 'Assalam o Alaikum {name}. Your parcel was sent by {service}, tracking # {tracking}, {pieces} pieces.';
 export const DEFAULT_TRACK = {
   TCS: 'https://www.tcsexpress.com/track/{n}',
@@ -40,14 +40,15 @@ export const S = {
   user: undefined, me: null, people: [], setup: null, real: null,
   cfg: {}, flights: [], flightsLoaded: false, flightsFromCache: true,
   fid: null, items: [], groups: [], trips: [], expenses: [], left: [], leftItems: [], itemsLoaded: false, portal: null,
-  tab: 'photos', show: null, sel: new Set(), lastSel: null, q: '',
+  tab: 'needs', show: null, gstage: '', gview: 'table', gby: '', rail: false, sel: new Set(), lastSel: null, q: '',
   gf: { city: '', service: '', status: 'open', sort: 'parcel' },
   uq: [], gridLimit: 120, hidden: new Set(), inflight: 0, pendingDocs: 0, online: navigator.onLine,
   showSent: false, openSent: null, loginPick: null, dash: false,
 };
 try {
   S.fid = localStorage.getItem('amanat3.fid') || null;
-  S.tab = localStorage.getItem('amanat3.tab') || 'photos';
+  S.tab = localStorage.getItem('amanat3.tab') || 'needs';
+  S.gview = localStorage.getItem('amanat3.gview') || 'table';
   S.aiLocalOff = localStorage.getItem('amanat3.aiOff') === '1';
 } catch (e) { /* storage blocked */ }
 
@@ -126,6 +127,49 @@ export function missing(g) {
   if (g.service && !/pickup|indrive|yango|bike/i.test(g.service) && !g.city) m.push('city');
   return m;
 }
+// Where a parcel is on its way: address → shared → packed → booked → sent.
+export const STAGES = [['addr', 'Address'], ['shared', 'Shared'], ['packed', 'Packed'], ['booked', 'Booked'], ['sent', 'Sent']];
+export function stageOf(g) {
+  const boss = isAdmin();
+  return {
+    addr: g.locked ? true : !!(g.address && String(g.phone || '').replace(/\D/g, '')),
+    shared: boss ? !!(g.released || g.typedBy) : !g.locked,
+    packed: !!g.steps?.packed,
+    booked: !!(g.steps?.booked || g.tracking || g.receipt),
+    sent: !!g.done,
+  };
+}
+// The one list a parcel belongs to now (the Parcels sub-lists and the board columns).
+export const BUCKETS = [['wait', 'Waiting on client'], ['share', 'Not shared yet'], ['disp', 'With dispatcher'], ['booked', 'Booked'], ['sent', 'Sent']];
+export function bucketOf(g) {
+  const s = stageOf(g);
+  if (s.sent) return 'sent';
+  if (!g.locked && !g.address) return 'wait';
+  if (!s.shared) return 'share';
+  return s.booked ? 'booked' : 'disp';
+}
+// What to do next with a parcel, in a few words. red = someone is waiting on it.
+export function nextStep(g) {
+  const s = stageOf(g); const boss = isAdmin(); const m = missing(g);
+  if (s.sent) return { t: 'Sent', cls: 'ok' };
+  if (g.locked) return { t: 'Waiting for the owner to share the address', cls: '' };
+  if (!g.address) return { t: g.cid ? 'Waiting on client for the address' : 'Add the address', cls: 'red' };
+  if (m.length) return { t: 'Missing ' + m.join(', '), cls: 'red' };
+  if (!s.shared) return { t: boss ? 'Share with dispatcher' : 'Owner to share', cls: boss ? 'red' : '' };
+  if (!s.packed) return { t: 'Pack it', cls: '' };
+  if (!s.booked) return { t: 'Book it and add the slip', cls: '' };
+  return { t: 'Mark sent', cls: '' };
+}
+export function lastAt(g) {
+  return Math.max(g.at || 0, g.upAt || 0, ...Object.values(g.steps || {}).map((x) => x?.at || 0));
+}
+export function ago(t) {
+  if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now'; if (m < 60) return m + ' min ago';
+  const h = Math.round(m / 60); if (h < 24) return h + ' h ago';
+  const d = Math.round(h / 24); return d === 1 ? 'yesterday' : d + ' days ago';
+}
 export function trackUrl(g) {
   const t = String(g.tracking || '').trim(); if (!t) return '';
   const tpl = { ...DEFAULT_TRACK, ...(S.cfg.trackUrls || {}) }[mainSvc(g.service)];
@@ -189,7 +233,7 @@ addEventListener('popstate', () => {
 
 /* ---------- sheets ---------- */
 export function sheet(title, body, opts = {}) {
-  const w = document.createElement('div'); w.className = 'sheet-wrap';
+  const w = document.createElement('div'); w.className = 'sheet-wrap' + (opts.side ? ' side' : '');
   w.innerHTML = `<div class="scrim" data-act="closeSheet"></div><div class="sheet ${opts.cls || ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sh-h"><h2>${esc(title)}</h2><button class="x" data-act="closeSheet">Close</button></div><div class="sh-b">${body}</div></div>`;
   $('#sheets').appendChild(w);
   const sh = w.querySelector('.sheet');
@@ -472,7 +516,7 @@ function mergeGroups() {
     if (!p) return { ...g, locked: true };
     const o = { ...g, released: !!p.released, _pending: g._pending || p._pending };
     for (const k of PRIVATE_FIELDS) o[k] = p[k] ?? '';
-    o.cid = p.cid || ''; o.slipOk = !!p.slipOk; o.pickOk = !!p.pickOk; o.typedBy = !p.released && (p.rel || []).length ? p.rel[0] : '';
+    o.cid = p.cid || ''; o.slipOk = !!p.slipOk; o.pickOk = !!p.pickOk; o.slipRead = p.slipRead || null; o.typedBy = !p.released && (p.rel || []).length ? p.rel[0] : '';
     return o;
   }).sort((a, b) => (a.pn || 1e9) - (b.pn || 1e9) || (a.at || 0) - (b.at || 0));
   countPending(); schedule();
@@ -766,4 +810,29 @@ if (EMU) {
     ids: () => ({ items: S.items.map((i) => i.id), groups: S.groups.map((g) => g.id), fid: S.fid }),
     S: () => S,
   };
+}
+
+/* ---------- what each passenger carries ---------- */
+export const CARRY = { person: 'On person', hand: 'Hand carry', checked: 'Checked bag' };
+export function tripName(tid) {
+  const k = S.trips.findIndex((t) => t.id === tid); if (k < 0) return '';
+  const t = S.trips[k]; return t.locked || !t.name ? `Passenger ${k + 1}` : t.name;
+}
+export const carriedBy = (tid) => visItems().filter((i) => i.carrier === tid).sort((a, b) => (a.carry === 'person' ? 0 : 1) - (b.carry === 'person' ? 0 : 1) || (a.n || 1e9) - (b.n || 1e9));
+// Owner: who carries these items and how; notes for the passenger and the dispatcher (blank keeps the old note).
+export function setCarry(ids, tid, carry, noteP, noteD) {
+  if (!isAdmin()) return;
+  const its = ids.map((id) => S.items.find((i) => i.id === id)).filter(Boolean); if (!its.length) return;
+  its.forEach((i) => {
+    const p = tid ? { carrier: tid, carry: carry || i.carry || 'checked' } : { carrier: deleteField(), carry: deleteField(), got: deleteField() };
+    if (noteP !== undefined && noteP !== '') p.noteP = noteP;
+    if (noteD !== undefined && noteD !== '') p.noteD = noteD;
+    upd('items/' + i.id, p);
+  });
+  logEv(tid ? `gave ${its.map(numLabel).join(', ')} to ${tripName(tid)} (${CARRY[carry] || 'bag'})` : `took ${its.map(numLabel).join(', ')} off the passengers`);
+  S.sel.clear(); schedule();
+}
+export function gotItem(id) {
+  const i = S.items.find((x) => x.id === id); if (!i) return;
+  upd('items/' + id, { got: i.got ? null : { at: now(), by: S.me.uid } });
 }

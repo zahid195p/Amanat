@@ -107,5 +107,27 @@ only their own part; contacts reach a device only after the owner releases them.
 - Phone width: header keeps the flight name, date and time boxes stack, buttons do not cover text.
 - `tests/e2e.mjs`: 128 checks.
 
+### Desk redesign (2026-12-02)
+- Layout like a desk app: left panel on screens 900 px and wider (flight, Needs action, Flight and luggage,
+  Items, Parcels with sub-lists Waiting on client / Not shared yet / With dispatcher / Booked, Send, Left from
+  earlier flights; Library: Clients, Dispatchers and passengers, All flights; Owner: Client link, Settings,
+  Try as, demo data). Phone: ☰ opens the same panel; bottom tabs To do / Flight / Items / Parcels / Send.
+- Needs action (owner) / To do (dispatcher): number tiles that open the right list, the step list, clients
+  without an address (Remind on WhatsApp, Copy, Copy list), and a table of parcels not sent, most urgent
+  first: Parcel | Client | Items | Progress (Address → Shared → Packed → Booked → Sent) | Next step |
+  Courier | Last activity. `stageOf`, `bucketOf`, `nextStep` in core.js.
+- Parcels: Table (default, group by courier or city), Board (one column per stage) or Cards. A parcel opens in
+  a side panel on wide screens with its progress, sharing and client lines.
+- Clients is a full page: shared link box, table with address, parcels, whether they opened the link, Manage.
+- What passengers carry: items get `carrier` (trip id), `carry` (person / hand / checked), `noteP` (shown to the
+  passenger), `noteD` (shown to the dispatcher), `got` (dispatcher ticks an on-person item as collected).
+  Owner sets it from the selection bar ("Carried by…") or the item viewer. Flight screen lists it per
+  passenger; the passenger page shows "Things you carry for us", things on the person first.
+- Booking slips: AI also reads the receiver address and a booking code. Each slip shows what was read; a
+  slip whose phone, city or name does not fit the chosen parcel is marked and asked about before saving.
+  Saved: tracking, booking code (`bookCode`, searchable), amount, weight; owner also keeps `slipRead` in the
+  private parcel doc. Clients still see only the tracking number and the slip photo.
+- Demo data: Khalil carries a watch and a drone on his person, with notes.
+
 ### Next
 - Switch live to version 2: migrate root collections into `apps/live`, deploy to project `amanat`.

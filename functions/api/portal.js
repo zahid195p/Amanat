@@ -24,8 +24,12 @@ async function passenger(request, env, me) {
     if (flight.landAt && flight.landAt < Date.now() - 3 * 86400000) continue; // old flights drop off
     let released = !!t.released;
     if (tripDue(t)) { released = true; if (!me.viewAs) { try { await openTrip(request, env, t); } catch (e) { /* the page still shows it */ } } }
+    // What this passenger carries for us: names, photo and the note meant for them. Never who it is for.
+    const carry = (await fsWhere(request, env, 'items', 'carrier', t.id)).filter((i) => i.fid === t.fid)
+      .sort((a, b) => (a.carry === 'person' ? 0 : 1) - (b.carry === 'person' ? 0 : 1) || (a.n || 1e9) - (b.n || 1e9)).slice(0, 80)
+      .map((i, k) => ({ name: i.name || '', qty: Number(i.qty) > 0 ? Number(i.qty) : 1, carry: ['person', 'hand', 'checked'].includes(i.carry) ? i.carry : 'checked', noteP: String(i.noteP || '').slice(0, 300), t: k < 40 ? safeThumb(i.photos?.[0]?.t) : '' }));
     trips.push({
-      id: t.id, flight: { label: flight.label || '', date: flight.date || '', landAt: flight.landAt || null },
+      id: t.id, carry, flight: { label: flight.label || '', date: flight.date || '', landAt: flight.landAt || null },
       checked: pub?.checked || 0, hand: pub?.hand || 0, weight: pub?.weight || null,
       released, dueAt: released ? null : t.dueAt || null, dispatchers: released ? await people(request, env, t.dids || []) : [],
     });

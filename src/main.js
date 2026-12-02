@@ -8,7 +8,7 @@ import './style.css';
 import {
   S, $, $$, now, plural, isAdmin, can, groupById, active, toSend, ungrouped, visItems, toast, closeSheet, closeTop, layerCount, ask, choose,
   schedule, setRender, DRAG, initFirebase, storageWorks, auth, onAuthStateChanged, signInWithCustomToken, subscribeBase, SPACE, ROLE_LABEL, isStaff, setRelease, exitViewAs, addTrip, updTrip, setTripRelease, delTrip, gotBag, saveLanding, setTickApi, setOnMe, setClientApi, newGroup, joinParcels, unjoin, setAskJoin, pLabel, flightLabel, itemsIn, setFlightDispatchers, delExpense, upd, setRecv, tick,
-  unsubscribeAll, setFlight, saveLater, moveItems, combine, deleteItems, setDone, svcKey, lsSet, waitForPendingWrites, db, numberItems, put, now as tnow,
+  gotItem, unsubscribeAll, setFlight, saveLater, moveItems, combine, deleteItems, setDone, svcKey, lsSet, waitForPendingWrites, db, numberItems, put, now as tnow,
 } from './core.js';
 import { render, shownItems } from './views.js';
 import { handleFiles, retryUpload, dropUpload, clearUploads } from './images.js';
@@ -16,7 +16,7 @@ import { api } from './api.js';
 import {
   openGroupSheet, openPickGroup, openViewer, viewerOpen, viewerNav, openCounter, openFlights, createFlight, downloadMD, downloadCSV,
   deleteFlight, archiveFlight, openActivity, backup, restore, openMenu, openPeople, showMyLink, switchProfile, clientEdit, clientSlip, openClients, openTryAs, newPassenger, newDispatcher, fillDemo, openSlips, openExpense, openPhoto, openBulk, readShot, aiName, aiCheck,
-  msgReceiver, copy,
+  msgReceiver, copy, manageClient, openCarry, showSharedLink, toggleShared,
 } from './sheets.js';
 
 try { const t = localStorage.getItem('amanat3.theme'); if (t) document.documentElement.dataset.theme = t; S.hideInstall = localStorage.getItem('amanat3.noinstall') === '1'; } catch (e) { /* ignore */ }
@@ -123,7 +123,7 @@ async function doLogin() {
   try {
     const { token } = await api('login', { key: S.key, code }, { authed: false });
     await withTimeout(signInWithCustomToken(auth, token), 20000);
-    S.tab = 'photos'; S.show = null;
+    S.tab = 'needs'; S.show = null;
   } catch (e) { S.loginErr = e.offline ? 'No internet. The first login on a device needs internet.' : e.message; }
   S.loggingIn = false; schedule();
 }
@@ -161,7 +161,22 @@ const sel = () => [...S.sel];
 const ACT = {
   noop: () => {},
   closeSheet: () => closeSheet(),
-  tab: (el) => { S.tab = el.dataset.v; lsSet('amanat3.tab', S.tab); window.scrollTo(0, 0); schedule(); },
+  tab: (el) => { S.tab = el.dataset.v; if (S.tab === 'groups') S.gstage = ''; S.rail = false; lsSet('amanat3.tab', S.tab); window.scrollTo(0, 0); schedule(); },
+  rail: () => { S.rail = !S.rail; schedule(); },
+  selCarry: () => openCarry(sel()),
+  gotItem: (el) => gotItem(el.dataset.id),
+  gstage: (el) => { S.tab = 'groups'; S.gstage = el.dataset.v; S.rail = false; lsSet('amanat3.tab', 'groups'); window.scrollTo(0, 0); schedule(); },
+  gview: (el) => { S.gview = el.dataset.v; lsSet('amanat3.gview', S.gview); schedule(); },
+  goLeft: () => { S.tab = 'service'; S.rail = false; schedule(); setTimeout(() => document.querySelector('[data-key="sec-left"]')?.scrollIntoView({ block: 'start' }), 80); },
+  manageClient: (el) => manageClient(el.dataset.cl),
+  clientLinkMsg: () => { S.rail = false; schedule(); showSharedLink(); },
+  sharedToggle: () => toggleShared(),
+  showUnchecked: () => { S.tab = 'photos'; S.show = 'unchecked'; window.scrollTo(0, 0); schedule(); },
+  copyNoAddr: () => {
+    const ids = [...new Set(S.groups.filter((g) => !g.done && !g.locked && !g.address && g.cid).map((g) => g.cid))];
+    const cs = ids.map((id) => S.people.find((p) => p.id === id)).filter(Boolean);
+    copy(cs.map((c) => `${c.name || 'No name'} ${c.phone || ''}`.trim()).join('\n'), 'List copied');
+  },
   useLink: () => useLink(),
   clientStep: () => clientStep(),
   clientStart: () => { S.cmode = 'phone'; S.cstate = ''; S.loginErr = ''; schedule(); },
@@ -182,7 +197,7 @@ const ACT = {
   newDispatcher: (el) => busy(el, () => newDispatcher($('#nd-name').value.trim(), $('#nd-phone').value.trim())),
   flDisp: (el) => busy(el, async () => { const f = S.flights.find((x) => x.id === S.fid); if (!f) return; if (!navigator.onLine) throw new Error('Changing dispatchers needs internet.'); const id = el.dataset.id; await setFlightDispatchers(f.id, (f.dids || []).includes(id) ? f.dids.filter((x) => x !== id) : [...(f.dids || []), id]); }),
   demo: (el) => busy(el, () => fillDemo()),
-  clients: () => { closeSheet(); openClients(); },
+  clients: () => { closeSheet(); S.tab = 'clients'; S.rail = false; lsSet('amanat3.tab', 'clients'); window.scrollTo(0, 0); schedule(); },
   myDetails: () => { if (S.portal?.me) clientEdit(S.portal.me, loadPortal); },
   saveLanding: () => saveLanding($('#fl-date').value, $('#fl-time').value),
   addTrip: () => { const p = S.people.find((x) => x.id === $('#fl-pass')?.value); if (p) addTrip(p); },
@@ -252,7 +267,7 @@ const ACT = {
   aiNameSel: () => aiName(sel()),
   aiCheck: (el) => aiCheck(el.dataset.id),
   msgReceiver: (el) => msgReceiver(el.dataset.id),
-  copy: (el) => copy(el.dataset.v, 'Tracking number copied'),
+  copy: (el) => copy(el.dataset.v, el.dataset.msg || 'Tracking number copied'),
 };
 
 /* ---------- events ---------- */
@@ -281,9 +296,10 @@ document.addEventListener('click', (ev) => {
   const a = ev.target.closest('[data-act]'); if (!a || a.disabled) return;
   const fn = ACT[a.dataset.act]; if (fn) Promise.resolve(fn(a, ev)).catch((e) => console.warn(e));
 });
+matchMedia('(min-width:900px)').addEventListener?.('change', () => { S.rail = false; schedule(); });
 const typing = (el) => /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName) || el?.isContentEditable;
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') { if (layerCount()) { closeTop(); return; } if (S.sel.size) { S.sel.clear(); schedule(); } return; }
+  if (ev.key === 'Escape') { if (layerCount()) { closeTop(); return; } if (S.rail) { S.rail = false; schedule(); return; } if (S.sel.size) { S.sel.clear(); schedule(); } return; }
   if (ev.key === 'Enter' && ev.target.id === 'pin-in') { ev.preventDefault(); doLogin(); return; }
   if (ev.key === 'Enter' && ev.target.id === 'link-in') { ev.preventDefault(); useLink(); return; }
   if (ev.key === 'Enter' && /^cl-/.test(ev.target.id)) { ev.preventDefault(); clientStep(); return; }
@@ -301,10 +317,12 @@ document.addEventListener('input', (ev) => {
   if (t.dataset.qty) { const v = parseInt(t.value, 10); saveLater('items/' + t.dataset.qty, { qty: v > 0 ? v : null }); }
   if (t.dataset.q !== undefined && t.id === 'q') { S.q = t.value; S.gridLimit = 120; schedule(); }
   if (t.dataset.cq !== undefined) { S.cq = t.value; schedule(); }
+  if (t.dataset.clq !== undefined) { S.clq = t.value; schedule(); }
 });
 document.addEventListener('change', (ev) => {
   if (ev.target.matches('input[data-up]')) { const fs = ev.target.files; if (fs && fs.length) handleFiles(fs); ev.target.value = ''; }
   if (ev.target.dataset.gf) { S.gf[ev.target.dataset.gf] = ev.target.value; schedule(); }
+  if (ev.target.dataset.gby !== undefined) { S.gby = ev.target.value; schedule(); }
   const tr = ev.target.dataset.trip;
   if (tr) { const f = ev.target.dataset.f, v = ev.target.value; updTrip(tr, f === 'auto' ? { auto: v === '' ? null : Number(v) } : { [f]: f === 'weight' ? (parseFloat(v) > 0 ? parseFloat(v) : null) : Math.max(0, parseInt(v, 10) || 0) }); }
 });

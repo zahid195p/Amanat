@@ -33,14 +33,16 @@ const NAME_PROMPT = `Each image is a photo of one item that arrived in a shipmen
 
 const SLIP = {
   type: 'OBJECT',
-  properties: { id: { type: 'STRING' }, name: { type: 'STRING' }, phone: { type: 'STRING' }, city: { type: 'STRING' }, tracking: { type: 'STRING' }, service: { type: 'STRING' }, charges: { type: 'NUMBER' }, weight: { type: 'NUMBER' } },
-  required: ['id', 'name', 'phone', 'city', 'tracking', 'service', 'charges', 'weight'],
+  properties: { id: { type: 'STRING' }, name: { type: 'STRING' }, phone: { type: 'STRING' }, address: { type: 'STRING' }, city: { type: 'STRING' }, tracking: { type: 'STRING' }, code: { type: 'STRING' }, service: { type: 'STRING' }, charges: { type: 'NUMBER' }, weight: { type: 'NUMBER' } },
+  required: ['id', 'name', 'phone', 'address', 'city', 'tracking', 'code', 'service', 'charges', 'weight'],
 };
 const SLIP_PROMPT = `Each image is a photo of a courier or bus-cargo booking slip from Pakistan (TCS, Leopards, Daewoo FastEx, Faisal Movers, cargo and similar). It may be printed or handwritten, in English or Urdu. For every image return one entry with the id given before it:
 - name: the RECEIVER / consignee name (the person the parcel is going TO, not the sender or shipper). "" if not readable.
 - phone: the receiver's phone number exactly as written. "" if none.
+- address: the receiver's delivery address as written (not the sender's). "" if none.
 - city: the destination city. "" if none.
-- tracking: the tracking / consignment / CN / booking / bilty number exactly as printed. "" if none.
+- tracking: the tracking / consignment / CN / airway bill / bilty number exactly as printed. "" if none.
+- code: any other booking or reference code printed on the slip (booking code, order or reference number, origin/destination code), exactly as printed. "" if none.
 - service: one of ${SERVICES.join(', ')}, from the logo or heading. "" if unsure.
 - charges: the total amount paid in rupees as a number, 0 if not shown.
 - weight: the weight in kg as a number, 0 if not shown.
