@@ -265,34 +265,47 @@ function vClientLogin() {
   const busy = S.loggingIn ? 'disabled' : '';
   if (S.cmode === 'key' && !S.loginErr) return '<div class="spin" aria-label="Loading"></div>';
   let h = '<div class="faces"><h1 style="font-size:32px">Your parcels</h1>';
-  if (!st) h += `<p>Type the phone number Tayyab has for you.</p><label class="fld"><span>Phone number</span><input id="cl-phone" type="tel" inputmode="tel" autocomplete="tel" value="${esc(S.cphone || '')}" placeholder="0300 1234567"></label><button class="btn primary wide" data-act="clientStep" ${busy}>${S.loggingIn ? 'Checking…' : 'Continue'}</button>`;
+  if (!st) h += `<p>Type the phone number you gave us.</p><label class="fld"><span>Phone number</span><input id="cl-phone" type="tel" inputmode="tel" autocomplete="tel" value="${esc(S.cphone || '')}" placeholder="0300 1234567"></label><button class="btn primary wide" data-act="clientStep" ${busy}>${S.loggingIn ? 'Checking…' : 'Continue'}</button>`;
   else if (st === 'new') h += `<p>First time on this phone number. Choose a 4-digit code. You need it only if you open this on another phone.</p><label class="fld"><span>Choose a 4-digit code</span><input id="cl-code" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></label><label class="fld"><span>Type it again</span><input id="cl-code2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></label><button class="btn primary wide" data-act="clientStep" ${busy}>${S.loggingIn ? 'Opening…' : 'Open my parcels'}</button>`;
-  else if (st === 'code') h += `<p>Type your 4-digit code. If you forgot it, ask Tayyab to reset it.</p><label class="fld"><span>Your code</span><input id="cl-code" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"></label><button class="btn primary wide" data-act="clientStep" ${busy}>${S.loggingIn ? 'Opening…' : 'Open my parcels'}</button>`;
-  else if (st === 'off') h += '<p>For this number, please use the private link Tayyab sent you.</p>';
+  else if (st === 'code') h += `<p>Type your 4-digit code. If you forgot it, ask us to reset it.</p><label class="fld"><span>Your code</span><input id="cl-code" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"></label><button class="btn primary wide" data-act="clientStep" ${busy}>${S.loggingIn ? 'Opening…' : 'Open my parcels'}</button>`;
+  else if (st === 'off') h += '<p>For this number, please use the private link we sent you.</p>';
   h += err + (st ? '<button class="btn sm" data-act="clientBack">Use a different number</button>' : '') + '</div>';
   return h;
 }
 function vLogin() {
   if (S.cmode) return vClientLogin();
+  if (S.recover) return vRecover();
   if (S.key && S.who) {
-    return `<div class="faces"><h1 style="font-size:32px">${S.who.name ? 'Hello ' + esc(S.who.name) : 'Welcome back'}</h1>
+    return `<div class="faces"><h1 style="font-size:32px">Welcome back</h1>
     <form class="pin" onsubmit="return false"><input id="pin-in" type="password" inputmode="text" autocomplete="current-password" placeholder="Your code" aria-label="Your code"><button class="btn primary" data-act="login" ${S.loggingIn ? 'disabled' : ''}>${S.loggingIn ? 'Opening…' : 'Open'}</button></form>
     <div class="status err" id="login-err">${esc(S.loginErr || '')}</div>
     <p class="dim">You stay signed in on this device, even offline. Never share your link or code.</p>
-    <button class="btn sm" data-act="otherLink">Use a different link</button></div>`;
+    <div class="row"><button class="btn sm" data-act="otherLink">Use a different link</button><button class="btn sm" data-act="recover">Forgot your code?</button></div></div>`;
   }
   if (S.key && !S.loginErr) return '<div class="spin" aria-label="Loading"></div>';
   return `<div class="faces"><h1 style="font-size:32px">Open your private link</h1><p>Amanat opens with the private link that was sent to you. If you have it, paste it here.</p>
   <div class="pin"><input id="link-in" autocomplete="off" placeholder="Paste your link" aria-label="Your private link"><button class="btn primary" data-act="useLink">Continue</button></div>
   <div class="status err" id="login-err">${esc(S.loginErr || '')}</div>
-  <p style="margin-top:18px">Waiting for a parcel? <button class="btn sm" data-act="clientStart">Open with my phone number</button></p></div>`;
+  <p style="margin-top:18px">Waiting for a parcel? <button class="btn sm" data-act="clientStart">Open with my phone number</button></p>
+  <p><button class="btn sm" data-act="recover">Forgot your code?</button></p></div>`;
+}
+// Forgot the code: the developer sets a new one with the setup phrase. Everyone else gets a new link.
+function vRecover() {
+  return `<div class="faces"><h1 style="font-size:32px">Forgot your code?</h1>
+  <p>Ask the person who sent you this link to make a new link and code for you.</p>
+  <p class="dim">Developer only: with the setup phrase you can choose a new code here.</p>
+  <label class="fld"><span>Setup phrase</span><input id="rc-key" type="password" autocomplete="off"></label>
+  <label class="fld"><span>New code (at least 6 characters)</span><input id="rc-code" type="password" autocomplete="new-password"></label>
+  <label class="fld"><span>Type it again</span><input id="rc-code2" type="password" autocomplete="new-password"></label>
+  <button class="btn primary wide" data-act="doRecover" ${S.loggingIn ? 'disabled' : ''}>${S.loggingIn ? 'Checking…' : 'Set new code and open'}</button><div class="status err" id="login-err">${esc(S.loginErr || '')}</div>
+  <button class="btn sm" data-act="recover" style="margin-top:12px">Back</button></div>`;
 }
 function vSetup() {
   const c = S.setup?.configured;
   const missingCfg = c ? Object.entries({ kv: 'KV namespace binding AMANAT_KV', serviceAccount: 'secret FIREBASE_SERVICE_ACCOUNT' }).filter(([k]) => !c[k]).map(([, v]) => v) : [];
   return `<div class="faces"><h1 style="font-size:32px">Set up Amanat</h1><p>This runs once and makes the developer login. You choose your own code; nobody else can see it.</p>
   ${missingCfg.length ? `<div class="note bad"><span>Cloudflare is still missing: ${esc(missingCfg.join(', '))}.</span></div>` : ''}
-  <label class="fld"><span>Your name</span><input id="su-name" value="Zahid" autocomplete="name"></label>
+  <label class="fld"><span>Your name</span><input id="su-name" autocomplete="name"></label>
   <label class="fld"><span>Choose your code (at least 6 characters)</span><input id="su-code" type="password" autocomplete="new-password"></label>
   <label class="fld"><span>Type it again</span><input id="su-code2" type="password" autocomplete="new-password"></label>
   <label class="fld"><span>Setup phrase</span><input id="su-key" type="password" autocomplete="off"></label>

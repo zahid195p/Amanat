@@ -15,7 +15,7 @@ export async function onRequestPost({ request, env }) {
   const prof = pid ? await getProf(request, env, pid) : null;
   if (!prof) return fail(404, BAD_LINK);
   if (prof.disabled) return fail(403, 'This link is turned off.');
-  if (code === undefined) return json({ name: prof.name || '' });
+  if (code === undefined) return json({ ok: true }); // no name: a link alone must not say whose it is
   if (typeof code !== 'string' || !code) return fail(400, 'Type your code.');
   const lockKey = kvKey(request, 'lock:' + pid);
   const lock = (await kv.get(lockKey, 'json')) || { fails: 0, until: 0 };

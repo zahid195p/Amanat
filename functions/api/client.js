@@ -10,7 +10,7 @@ import { phoneKey } from '../../src/parse.js';
 
 const MAX_FAILS = 5;
 const LOCK_MS = 10 * 60 * 1000;
-const NOT_FOUND = 'This number is not on our list. Ask Tayyab to add it, or use the private link he sent you.';
+const NOT_FOUND = 'This number is not on our list. Ask us to add it, or use the private link we sent you.';
 
 export async function onRequestPost({ request, env }) {
   const b = await body(request);
@@ -39,7 +39,7 @@ export async function onRequestPost({ request, env }) {
   const code = String(b.code || '').trim();
   if (!/^\d{4}$/.test(code)) return fail(400, 'The code is 4 digits.');
   if (b.action === 'claim') {
-    if (rec) return fail(409, 'This number already has a code. Type it, or ask Tayyab to reset it.');
+    if (rec) return fail(409, 'This number already has a code. Type it, or ask us to reset it.');
     await kv.put(codeKey, JSON.stringify(await hashCode(code)));
     await fsPatch(request, env, 'people/' + c.id, { codeSet: true, codeAt: Date.now() });
     return json({ token: await clientToken(request, env, c), role: 'client' });

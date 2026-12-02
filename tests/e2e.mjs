@@ -75,7 +75,7 @@ await a.keyboard.press('Escape'); await a.keyboard.press('Escape');
 /* ---------- 3. owner logs in with link + code and prepares a flight ---------- */
 const [O, o] = await open(1280, 900);
 await o.goto(URL + '#k=' + owner.key);
-ok(await until(o, () => /Hello Tayyab bhai/.test(document.body.innerText)), 'link greets the owner by name');
+ok(await until(o, () => /Welcome back/.test(document.body.innerText)) && !/Tayyab/.test(await text(o)), 'a link alone does not say whose it is');
 await o.fill('#pin-in', '000000'); await o.click('[data-act=login]');
 ok(await until(o, () => /not right/.test(document.querySelector('#login-err')?.textContent || '')), 'wrong code refused');
 await o.fill('#pin-in', owner.pin); await o.click('[data-act=login]');
@@ -470,6 +470,18 @@ for (let k = 0; k < 5; k++) { await y.fill('#pin-in', '11111' + k); await y.clic
 ok(await until(y, () => /Locked for 10 minutes|Too many wrong codes/.test(document.querySelector('#login-err')?.textContent || '')), '5 wrong codes lock the link for 10 minutes');
 await y.fill('#pin-in', pa.pin); await y.click('[data-act=login]');
 ok(await until(y, () => /Too many wrong codes/.test(document.querySelector('#login-err')?.textContent || '')), 'even the right code is refused while locked');
+// developer forgot the code: the setup phrase sets a new one
+await y.goto(URL + '#k=' + devLink.split('#k=')[1]); await y.waitForSelector('#pin-in');
+ok(!/Zahid/.test(await text(y)), 'the developer link does not name him either');
+await y.click('[data-act=recover]');
+await y.fill('#rc-key', 'wrong'); await y.fill('#rc-code', 'new-dev-code'); await y.fill('#rc-code2', 'new-dev-code'); await y.click('[data-act=doRecover]');
+ok(await until(y, () => /setup phrase is not right/.test(document.querySelector('#login-err')?.textContent || '')), 'forgot code: a wrong setup phrase is refused');
+await y.fill('#rc-key', 'test-setup-key'); await y.click('[data-act=doRecover]');
+ok(await until(y, () => /Your private link/.test(document.body.innerText), null, 20000), 'forgot code: the setup phrase sets a new code and gives a new private link');
+const newDev = await y.inputValue('#cp-text');
+await y.keyboard.press('Escape');
+await login(y, newDev.split('#k=')[1], 'new-dev-code');
+ok(await until(y, () => !!document.querySelector('#rail:not([hidden]), #tabs:not([hidden])'), null, 20000), 'the new code works');
 
 await o.screenshot({ path: `${shots}/o-desktop.png` });
 await b.screenshot({ path: `${shots}/b-mobile.png` });

@@ -136,6 +136,19 @@ function useLink() {
   if (!m) { S.loginErr = 'That does not look like an Amanat link.'; schedule(); return; }
   S.key = m[1]; lsSet('amanat4.key', S.key); whoAmI();
 }
+async function doRecover() {
+  const setupKey = $('#rc-key').value, code = $('#rc-code').value, code2 = $('#rc-code2').value;
+  if (code !== code2) { S.loginErr = 'The two codes are not the same.'; schedule(); return; }
+  S.loggingIn = true; S.loginErr = ''; schedule();
+  try {
+    const { token, key } = await api('setup', { action: 'recover', setupKey, code }, { authed: false });
+    S.key = key; lsSet('amanat4.key', key); S.recover = false;
+    await withTimeout(signInWithCustomToken(auth, token), 20000);
+    S.tab = 'needs';
+    showMyLink(key);
+  } catch (e) { S.loginErr = e.offline ? 'This needs internet.' : e.message; }
+  S.loggingIn = false; schedule();
+}
 async function doSetup() {
   const name = $('#su-name').value.trim(), code = $('#su-code').value, code2 = $('#su-code2').value, setupKey = $('#su-key').value;
   if (code !== code2) { S.loginErr = 'The two codes are not the same.'; schedule(); return; }
@@ -163,6 +176,8 @@ const ACT = {
   closeSheet: () => closeSheet(),
   tab: (el) => { S.tab = el.dataset.v; if (S.tab === 'groups') S.gstage = ''; S.rail = false; lsSet('amanat3.tab', S.tab); window.scrollTo(0, 0); schedule(); },
   rail: () => { S.rail = !S.rail; schedule(); },
+  recover: () => { S.recover = !S.recover; S.loginErr = ''; schedule(); },
+  doRecover: () => doRecover(),
   selCarry: () => openCarry(sel()),
   gotItem: (el) => gotItem(el.dataset.id),
   gstage: (el) => { S.tab = 'groups'; S.gstage = el.dataset.v; S.rail = false; lsSet('amanat3.tab', 'groups'); window.scrollTo(0, 0); schedule(); },
