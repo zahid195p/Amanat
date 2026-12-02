@@ -480,8 +480,11 @@ await y.fill('#rc-key', 'test-setup-key'); await y.click('[data-act=doRecover]')
 ok(await until(y, () => /Your private link/.test(document.body.innerText), null, 20000), 'forgot code: the setup phrase sets a new code and gives a new private link');
 const newDev = await y.inputValue('#cp-text');
 await y.keyboard.press('Escape');
-await login(y, newDev.split('#k=')[1], 'new-dev-code');
-ok(await until(y, () => !!document.querySelector('#rail:not([hidden]), #tabs:not([hidden])'), null, 20000), 'the new code works');
+ok(await until(y, () => !!document.querySelector('#rail:not([hidden]), #tabs:not([hidden]), .empty'), null, 20000) && /#k=/.test(newDev), 'after the reset the developer is logged in');
+const [Y2, y2] = await open(375, 760, true);
+await login(y2, newDev.split('#k=')[1], 'new-dev-code');
+ok(await until(y2, () => !!document.querySelector('#rail:not([hidden]), #tabs:not([hidden]), .empty') && !document.querySelector('#pin-in'), null, 20000), 'the new code works on another device');
+await Y2.close();
 
 await o.screenshot({ path: `${shots}/o-desktop.png` });
 await b.screenshot({ path: `${shots}/b-mobile.png` });
